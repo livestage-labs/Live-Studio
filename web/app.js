@@ -3403,13 +3403,14 @@ async function pollLiveHardwareOnce() {
   try {
     const res = await api("/api/poll");
     if (res.changed && res.fingerprint && res.state) {
-      if (state.lastPollFp === null) {
+      const slotChanged = state.device?.preset?.index !== res.state.preset?.index;
+      if (state.lastPollFp === null && !slotChanged) {
         state.lastPollFp = res.fingerprint;
         return;
       }
-      if (res.fingerprint !== state.lastPollFp) {
+      if (res.fingerprint !== state.lastPollFp || slotChanged) {
         state.lastPollFp = res.fingerprint;
-        if (state.device?.preset?.index !== res.state.preset?.index) resetToneHistory();
+        if (slotChanged) resetToneHistory();
         state.device = res.state;
         rememberSnapshot(res.state);
         renderAll();
@@ -3529,7 +3530,7 @@ function renderAppearanceStudio() {
 
 function setAutoSync(enabled) {
   state.autoSync = !!enabled;
-  localStorage.setItem("gp200_autosync", state.autoSync ? "1" : "0");
+  localStorage.setItem("gp200_autosync_v2", state.autoSync ? "1" : "0");
   const btn = $("btnAutoSync");
   if (btn) {
     btn.innerHTML = `${uiIco("bolt")} ${state.autoSync ? "ON" : "Sync"}`;
@@ -3537,8 +3538,9 @@ function setAutoSync(enabled) {
     btn.classList.toggle("btn-ghost", !state.autoSync);
   }
   clearInterval(state.autoSyncTimer);
+  state.autoSyncTimer = null;
   if (state.autoSync) {
-    state.autoSyncTimer = setInterval(pollLiveHardwareOnce, 1500);
+    state.autoSyncTimer = setInterval(pollLiveHardwareOnce, 650);
   }
 }
 
@@ -5033,7 +5035,7 @@ function wireEvents() {
 }
 
 applyPrefs(false);
-setAutoSync(localStorage.getItem("gp200_autosync") === "1");
+setAutoSync(localStorage.getItem("gp200_autosync_v2") !== "0");
 wireEvents();
 renderAppearanceStudio();
 

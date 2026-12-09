@@ -68,6 +68,7 @@ class Gp200Device:
         self.offline_filename: str | None = None
         self.ui_revision: int = 1
         self._last_state_cache: dict | None = None
+        self._last_poll_fp: str | None = None
 
     def _bump_revision(self, payload: dict | None = None) -> dict | None:
         self.ui_revision += 1
@@ -1778,8 +1779,11 @@ class Gp200Device:
                 self.last_chain = chain
             scene = self._read_scene_state(doc)
             payload = self._build_state_payload(doc, chain, scene)
-            # Compact fingerprint of preset bytes + active scene
-            fp = f"{crc32_bytes(doc.to_bytes()):08x}:{scene.get('status') if scene else -1}:{int(bool(chain and chain.get('enabled')))}"
+            # Compact fingerprint of active slot + preset bytes + active scene + dual chain
+            fp = f"{doc.index}:{crc32_bytes(doc.to_bytes()):08x}:{scene.get('status') if scene else -1}:{int(bool(chain and chain.get('enabled')))}"
+            if fp != self._last_poll_fp:
+                self._last_poll_fp = fp
+                self._bump_revision(payload)
             return {"changed": True, "fingerprint": fp, "state": payload}
         except Exception as e:
             return {"changed": False, "error": str(e)}
