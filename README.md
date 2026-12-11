@@ -26,28 +26,14 @@
 
 ---
 
-## Novedades y cambios en v1.8.0
+## Novedades en v1.8.0
 
-- **Soporte completo para Goaltoday Custom Firmware v0.8**:
-  - **Pan A / Pan B independiente (`-100` L a `+100` R)** para ramas paralelas en PC y Android.
-  - **CHAIN + FX Loop externo simultáneo** (*En Serie* o *En Paralelo*) con posicionamiento visual de pines `↑ SEND` y `↓ RETURN`, auto-validación de orden y preservación segura de Escenas.
-  - **Gestión avanzada de los 32 slots NAM**: renombrado directo en la GP-200, exportación individual `.bin` y respaldo masivo de todos los NAM instalados en `.zip`.
-- **Actualizador nativo de Firmware para Linux (1 clic)**:
-  - Flasheo directo por ALSA rawmidi (`84EF:002B`) sin Windows ni máquinas virtuales, con verificación estricta de contenedores `FRMW` y paso automático a Modo Update.
-  - Descarga automática del **último Mod Goaltoday** (con opción para **conservar tus NAMs instalados**) o del **Firmware Stock oficial de Valeton** para volver a fábrica, además de carga manual de archivos `.bin` y biblioteca local.
-- **Rediseño visual y fluidez en Dual Chain**:
-  - Nueva vista de **2 carriles paralelos reales** (*Entrada* → *Cadena A / Cadena B* → *Salida*) con conectores Y-Split/Y-Merge.
-  - **Arrastrar y soltar a 60fps** entre cadenas con barra luminosa de inserción, indicador de rama destino y guardado atómico sin parpadeos.
-  - Panel de mezcla flotante y menús desplegables de Entrada/Salida anclados al cursor, con actualizaciones optimistas instantáneas.
-- **Apartado Global equipado por completo (PC y Android)**:
-  - Todos los ajustes globales de la GP-200 (incluyendo **Volumen Maestro** en I/O y **Reset Plano** de 1 clic en Global EQ).
-  - Nueva sección **Looper, Afinador & Control en Vivo** por MIDI CC oficial: Afinador ON/OFF, Tap Tempo, Tempo Global (40–250 BPM), control completo del Looper hardware, Pedal EXP 1 (`A/B`) y botones táctiles **CTRL 1–8**.
-  - Tarjeta de **Sistema & Diagnóstico GP-200** (puerto USB, modo de firmware y capacidades MX42 activas) y tabla MIDI CC interactiva.
-- **Backup nativo de Presets + Escenas**:
-  - Nuevo botón **Backup Presets + Escenas** en Librería (PC y Android) con progreso en vivo, cancelación y descarga `.zip` con todos los `.prst` y `.gpscene`.
-- **Pestaña NAM reorganizada e interfaz 100% SVG**:
-  - Vista NAM dividida limpiamente en **Mis NAMs (GP-200 & PC)**, **Cabinas IR (.wav · 01–20)** con curva de frecuencia integrada y **Explorar TONE3000**.
-  - Todos los emojis de la interfaz (PC y móvil) reemplazados por **íconos SVG monocromáticos** uniformes para un acabado profesional.
+- **Soporte para Goaltoday Mod v0.8**: Pan A / Pan B independiente, uso simultáneo de **Dual Chain + FX Loop externo** (Serie / Paralelo) y gestión completa de los 32 slots NAM (renombrar, exportar y respaldar en `.zip`).
+- **Actualizador nativo de Firmware para Linux**: actualizá en 1 clic al último Mod Goaltoday (conservando tus NAMs instalados), volvé al Firmware Stock oficial de Valeton o cargá tu propio archivo `.bin`.
+- **Dual Chain rediseñado**: vista real de 2 cadenas paralelas (A / B) con arrastre fluido entre cadenas y panel de mezcla desplegable.
+- **Global completo (PC y Android)**: todos los ajustes globales de la GP-200 más control en vivo de **Afinador, Looper, Tap Tempo, EXP 1 y CTRL 1–8**.
+- **Backup de Presets + Escenas**: nuevo botón en Librería para respaldar todos los presets junto con sus 4 escenas en `.zip`.
+- **Interfaz más limpia**: apartado NAM reorganizado (Mis NAMs, Cabinas IR y TONE3000) e íconos SVG profesionales en toda la app.
 
 ---
 
