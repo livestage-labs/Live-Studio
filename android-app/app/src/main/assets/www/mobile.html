@@ -3055,6 +3055,20 @@
       if (!count) list.innerHTML = `<div class="hint" style="padding:12px;text-align:center;">Sin coincidencias</div>`;
     }
 
+    $("mCloseSelectSheet")?.addEventListener("click", () => {
+      $("mSelectSheet").classList.add("hidden");
+      _activeSelectEl = null;
+    });
+    $("mSelectSheet")?.addEventListener("click", (e) => {
+      if (e.target === $("mSelectSheet")) {
+        $("mSelectSheet").classList.add("hidden");
+        _activeSelectEl = null;
+      }
+    });
+    $("mSelectSearch")?.addEventListener("input", (e) => {
+      renderThemedSelectList(e.target.value);
+    });
+
     function syncSingleThemedSelect(sel) {
       if (!sel || sel.tagName !== "SELECT") return;
       if (sel.dataset.customTrigger === "1") {
