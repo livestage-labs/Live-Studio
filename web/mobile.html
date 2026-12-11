@@ -21,13 +21,20 @@
     }
     body.light-mode {
       color-scheme: light;
-      --bg: #f2f4f7; --s1: #ffffff; --s2: #e8ecf2; --s3: #d2d9e4;
-      --mute: #94a0b2; --grey: #647082; --fg: #111418; --ink: #ffffff;
+      --bg: #e5d5b0; --s1: #f0e3c4; --s2: #dccaa0; --s3: #c3ac7c;
+      --mute: #9b8456; --grey: #5b492c; --fg: #23190d; --ink: #f3e8cc;
     }
     body[data-accent="onstage-blue"]      { --accent: #1a8cff; --accent-ink: #ffffff; --hero-a: #2452cc; --hero-b: #1b3d9e; }
     body[data-accent="fuego-altar"]       { --accent: #f59e0b; --accent-ink: #111111; --hero-a: #b45309; --hero-b: #78350f; }
     body[data-accent="obsidiana-carmesi"] { --accent: #e11d48; --accent-ink: #ffffff; --hero-a: #be123c; --hero-b: #881337; }
     body[data-accent="cobalto-nocturno"]  { --accent: #3b82f6; --accent-ink: #ffffff; --hero-a: #1d4ed8; --hero-b: #1e3a8a; }
+    body[data-accent="noche-carmesi"]     { --accent: #d71921; --accent-ink: #ffffff; --hero-a: #8f1117; --hero-b: #4c080c; }
+    body[data-accent="noche-carmesi"]:not(.light-mode) { --bg: #050507; --s1: #0e0e11; --s2: #18181d; --s3: #282830; --fg: #f5f5f7; --ink: #050507; }
+    body.glass-mode[data-accent="noche-carmesi"]:not(.light-mode) .app {
+      background:
+        radial-gradient(ellipse 95% 40% at 50% 0%, rgba(215, 25, 33, 0.25) 0%, rgba(120, 12, 18, 0.09) 48%, transparent 78%),
+        #050507;
+    }
     body[data-accent="escenario-polar"]   { --accent: #38bdf8; --accent-ink: #07131d; --hero-a: #0284c7; --hero-b: #075985; }
     body[data-accent="brasas-vivo"]       { --accent: #f97316; --accent-ink: #111111; --hero-a: #c2410c; --hero-b: #7c2d12; }
     body[data-accent="consola-esmeralda"] { --accent: #10b981; --accent-ink: #051610; --hero-a: #047857; --hero-b: #064e3b; }
@@ -35,7 +42,7 @@
     body[data-accent="acustica-indigo"]   { --accent: #6366f1; --accent-ink: #ffffff; --hero-a: #4338ca; --hero-b: #312e81; }
     body[data-accent="atmosfera-violeta"] { --accent: #a855f7; --accent-ink: #ffffff; --hero-a: #7e22ce; --hero-b: #581c87; }
     body[data-accent="bruma-nordica"]     { --accent: #67b7d1; --accent-ink: #0a1419; --hero-a: #3b7c96; --hero-b: #245063; }
-    body[data-accent="pergamino-vintage"] { --accent: #d97706; --accent-ink: #ffffff; --hero-a: #92400e; --hero-b: #642b09; }
+    body[data-accent="pergamino-vintage"] { --accent: #c2410c; --accent-ink: #ffffff; --hero-a: #9a3412; --hero-b: #7c2d12; }
     body[data-accent="rosa-neon"]         { --accent: #ec4899; --accent-ink: #ffffff; --hero-a: #be185d; --hero-b: #831843; }
     body[data-accent="menta-electrica"]   { --accent: #2dd4bf; --accent-ink: #04201d; --hero-a: #0d9488; --hero-b: #115e59; }
     body[data-accent="oro-estudio"]       { --accent: #eab308; --accent-ink: #171203; --hero-a: #a16207; --hero-b: #713f12; }
@@ -55,22 +62,28 @@
     }
     body.glass-mode.light-mode .app {
       background:
-        radial-gradient(circle at 14% 6%, color-mix(in srgb, var(--accent) 18%, transparent) 0%, transparent 46%),
-        radial-gradient(circle at 90% 28%, color-mix(in srgb, var(--hero-a) 15%, transparent) 0%, transparent 48%),
-        radial-gradient(circle at 50% 96%, color-mix(in srgb, var(--accent) 12%, transparent) 0%, transparent 52%),
+        radial-gradient(circle at 14% 5%, color-mix(in srgb, var(--accent) 14%, transparent) 0%, transparent 44%),
+        radial-gradient(circle at 88% 24%, color-mix(in srgb, var(--hero-a) 11%, transparent) 0%, transparent 46%),
+        radial-gradient(circle at 50% 96%, color-mix(in srgb, var(--accent) 8%, transparent) 0%, transparent 50%),
         var(--bg);
     }
     body.glass-mode .card,
-    body.glass-mode .hdr,
-    body.glass-mode .bnav,
-    body.glass-mode .sheet,
     body.glass-mode .kcell,
     body.glass-mode .kcell-menu {
-      background: color-mix(in srgb, var(--s1) 66%, transparent) !important;
-      backdrop-filter: blur(20px) saturate(165%);
-      -webkit-backdrop-filter: blur(20px) saturate(165%);
+      background: color-mix(in srgb, var(--s1) 82%, transparent) !important;
+      backdrop-filter: none !important;
+      -webkit-backdrop-filter: none !important;
       border-color: rgba(255, 255, 255, 0.13) !important;
-      box-shadow: 0 8px 26px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.09);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.09);
+    }
+    body.glass-mode .hdr,
+    body.glass-mode .bnav,
+    body.glass-mode .sheet {
+      background: color-mix(in srgb, var(--s1) 76%, transparent) !important;
+      backdrop-filter: blur(14px) saturate(145%);
+      -webkit-backdrop-filter: blur(14px) saturate(145%);
+      border-color: rgba(255, 255, 255, 0.13) !important;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.09);
     }
     body.glass-mode.light-mode .card,
     body.glass-mode.light-mode .hdr,
@@ -78,9 +91,9 @@
     body.glass-mode.light-mode .sheet,
     body.glass-mode.light-mode .kcell,
     body.glass-mode.light-mode .kcell-menu {
-      background: rgba(255, 255, 255, 0.68) !important;
-      border-color: rgba(255, 255, 255, 0.78) !important;
-      box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+      background: rgba(240, 227, 196, 0.92) !important;
+      border-color: rgba(195, 172, 124, 0.86) !important;
+      box-shadow: 0 8px 24px rgba(58, 42, 20, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.94);
     }
     .scene-mode-bar {
       display: grid;
@@ -1307,6 +1320,295 @@
     body.gp200-embedded-rig #mLsStandaloneOtaCard {
       display: none !important;
     }
+
+    /* LIGHT MODE: BOUTIQUE S-CURVE BRAIDED CABLE, JACKS & EFFECT BLOCKS */
+    body.light-mode .chain-s-cable-shadow {
+      stroke: rgba(68, 48, 22, 0.16);
+    }
+    body.light-mode .chain-s-cable-outer {
+      stroke: #cbb897 !important;
+    }
+    body.light-mode .chain-s-cable-braid {
+      stroke: color-mix(in srgb, var(--accent) 68%, #9e8560) !important;
+    }
+    body.light-mode .chain-s-arrow {
+      fill: rgba(43, 33, 24, 0.45);
+    }
+    body.light-mode .cable-jack {
+      background: linear-gradient(180deg, #fffdf8 0%, #eee4d2 46%, #d9cbb2 56%, #f4ecdc 100%);
+      color: #2b2118;
+      border: 1px solid #bfa986;
+      box-shadow: 0 3px 6px rgba(58, 42, 20, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+    }
+    body.light-mode #mJackIn { border-right-color: #c9942e; }
+    body.light-mode #mJackOut { border-left-color: #c9942e; }
+    body.light-mode .mblock-art::before,
+    body.light-mode .mblock-art::after {
+      background: linear-gradient(180deg, #fffdf9 0%, #dfd2bc 46%, #baa88a 58%, #efe5d3 100%);
+      border: 1px solid rgba(110, 88, 58, 0.42);
+    }
+    body.light-mode .mblock-art .minimal-pedal-svg {
+      filter: brightness(1.08) contrast(0.93) drop-shadow(0 4px 6px rgba(58, 42, 20, 0.28)) drop-shadow(0 1px 2px rgba(58, 42, 20, 0.16));
+    }
+    body.light-mode .mblock.off {
+      opacity: 0.56;
+    }
+    body.light-mode .mblock.off .minimal-pedal-svg {
+      filter: grayscale(0.65) brightness(1.06) contrast(0.88) drop-shadow(0 2px 4px rgba(58, 42, 20, 0.16));
+    }
+    body.light-mode .mblock.off.selected {
+      opacity: 1;
+    }
+    body.light-mode .mblock.selected .mblock-art .minimal-pedal-svg {
+      filter: brightness(1.1) contrast(0.94) drop-shadow(0 0 8px color-mix(in srgb, var(--mc) 75%, transparent)) drop-shadow(0 0 3px var(--mc)) drop-shadow(0 6px 10px rgba(58, 42, 20, 0.3)) !important;
+    }
+    body.light-mode .mblock-fam {
+      background: rgba(244, 233, 204, 0.94);
+      color: #23190d;
+      border-color: color-mix(in srgb, var(--mc) 32%, #c3ac7c);
+    }
+    body.light-mode .mblock-name {
+      background: rgba(244, 233, 204, 0.94);
+      color: #23190d;
+      border-color: color-mix(in srgb, var(--mc) 40%, #c3ac7c);
+      box-shadow: 0 2px 6px rgba(58, 42, 20, 0.11);
+    }
+    body.light-mode .mblock.selected .mblock-name {
+      background: #f8eed4 !important;
+      color: #23190d !important;
+      border-color: color-mix(in srgb, var(--mc) 72%, var(--accent)) !important;
+      box-shadow: 0 3px 10px color-mix(in srgb, var(--mc) 26%, rgba(58, 42, 20, 0.14)) !important;
+    }
+    body.light-mode .mchain-drag-ghost .minimal-pedal-svg {
+      filter:
+        drop-shadow(0 12px 16px rgba(58, 42, 20, 0.28))
+        drop-shadow(0 0 10px color-mix(in srgb, var(--dc, var(--accent)) 40%, transparent));
+    }
+
+    /* MOBILE VISUAL DUAL CHAIN VIEWER (ACTIVE WHEN DUAL CHAIN IS ON) */
+    .chain-dc-board {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      padding: 4px 3px 2px;
+    }
+    .mdc-topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      flex-wrap: wrap;
+      padding: 0 2px 2px;
+    }
+    .mdc-badge-group {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex-wrap: wrap;
+    }
+    .mdc-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 3px 8px;
+      border-radius: var(--r-pill);
+      font-family: ui-monospace, monospace;
+      font-size: 9.5px;
+      font-weight: 800;
+      letter-spacing: 0.04em;
+      background: var(--s2);
+      border: 1px solid var(--s3);
+      color: var(--fg);
+      cursor: pointer;
+    }
+    .mdc-pill.mix {
+      border-color: color-mix(in srgb, var(--accent) 55%, var(--s3));
+      color: var(--fg);
+    }
+    .mdc-pill.phase {
+      background: rgba(245, 158, 11, 0.16);
+      border-color: rgba(245, 158, 11, 0.5);
+      color: #fbbf24;
+    }
+    .mdc-pill.fx {
+      background: rgba(168, 85, 247, 0.16);
+      border-color: rgba(168, 85, 247, 0.45);
+      color: #d8b4fe;
+    }
+    .mdc-lane {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      padding: 7px 8px 8px;
+      border-radius: 14px;
+      background: color-mix(in srgb, var(--s2) 64%, transparent);
+      border: 1px solid var(--s3);
+    }
+    .mdc-lane.lane-a {
+      background: linear-gradient(180deg, rgba(14, 165, 233, 0.12), color-mix(in srgb, var(--s2) 65%, transparent));
+      border-color: rgba(56, 189, 248, 0.4);
+    }
+    .mdc-lane.lane-b {
+      background: linear-gradient(180deg, rgba(244, 63, 94, 0.12), color-mix(in srgb, var(--s2) 65%, transparent));
+      border-color: rgba(244, 63, 94, 0.4);
+    }
+    .mdc-lane-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .mdc-lane-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-family: ui-monospace, monospace;
+      font-size: 9px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      color: var(--grey);
+      text-transform: uppercase;
+    }
+    .mdc-dot {
+      width: 15px;
+      height: 15px;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 9px;
+      font-weight: 900;
+      color: #fff;
+    }
+    .mdc-dot.a { background: #0284c7; }
+    .mdc-dot.b { background: #e11d48; }
+    .mdc-pan-chip {
+      font-family: ui-monospace, monospace;
+      font-size: 9px;
+      font-weight: 800;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: var(--s1);
+      border: 1px solid var(--s3);
+      color: var(--fg);
+    }
+    .mdc-lane.lane-a .mdc-pan-chip { color: #7dd3fc; border-color: rgba(56, 189, 248, 0.35); }
+    .mdc-lane.lane-b .mdc-pan-chip { color: #fda4af; border-color: rgba(244, 63, 94, 0.35); }
+    .mdc-split-wrap {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding-left: 11px;
+      padding-right: 11px;
+    }
+    .mdc-split-wrap::before,
+    .mdc-split-wrap::after {
+      content: "";
+      position: absolute;
+      top: 24%;
+      bottom: 24%;
+      width: 6px;
+      border: 2px solid var(--s3);
+      pointer-events: none;
+    }
+    .mdc-split-wrap::before {
+      left: 2px;
+      border-right: none;
+      border-radius: 8px 0 0 8px;
+    }
+    .mdc-split-wrap::after {
+      right: 2px;
+      border-left: none;
+      border-radius: 0 8px 8px 0;
+    }
+    .mdc-tiles {
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      overflow-x: auto;
+      padding: 4px 2px 2px;
+      scrollbar-width: none;
+    }
+    .mdc-tiles::-webkit-scrollbar { display: none; }
+    .mdc-tiles::before {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 50%;
+      height: 2.5px;
+      border-radius: 99px;
+      background: var(--s3);
+      z-index: 0;
+      pointer-events: none;
+    }
+    .mdc-lane.lane-a .mdc-tiles::before {
+      background: linear-gradient(90deg, rgba(56, 189, 248, 0.72), rgba(56, 189, 248, 0.25));
+    }
+    .mdc-lane.lane-b .mdc-tiles::before {
+      background: linear-gradient(90deg, rgba(244, 63, 94, 0.72), rgba(244, 63, 94, 0.25));
+    }
+    .mdc-tiles .mblock {
+      position: relative;
+      z-index: 1;
+      width: 72px;
+      min-width: 72px;
+      flex: 0 0 auto;
+    }
+    .mdc-tiles .mblock .mblock-art {
+      height: 54px;
+    }
+    .mdc-tiles .mblock .minimal-pedal-svg {
+      width: 48px;
+      height: 52px;
+    }
+    .mdc-empty {
+      position: relative;
+      z-index: 1;
+      font-family: ui-monospace, monospace;
+      font-size: 9.5px;
+      color: var(--grey);
+      padding: 8px 10px;
+      border-radius: 10px;
+      border: 1px dashed var(--s3);
+      background: color-mix(in srgb, var(--s1) 55%, transparent);
+    }
+    .mdc-fx-pin {
+      position: relative;
+      z-index: 2;
+      flex-shrink: 0;
+      padding: 4px 6px;
+      border-radius: 8px;
+      font-family: ui-monospace, monospace;
+      font-size: 8.5px;
+      font-weight: 800;
+      color: #fff;
+      line-height: 1.1;
+      text-align: center;
+    }
+    .mdc-fx-pin.send { background: linear-gradient(180deg, #3b82f6, #1d4ed8); }
+    .mdc-fx-pin.ret { background: linear-gradient(180deg, #a855f7, #7e22ce); }
+    body.light-mode .mdc-lane {
+      background: rgba(240, 227, 196, 0.85);
+      border-color: #c3ac7c;
+    }
+    body.light-mode .mdc-lane.lane-a {
+      background: linear-gradient(180deg, rgba(214, 234, 240, 0.65), rgba(240, 227, 196, 0.92));
+      border-color: rgba(2, 132, 199, 0.4);
+    }
+    body.light-mode .mdc-lane.lane-b {
+      background: linear-gradient(180deg, rgba(248, 220, 214, 0.65), rgba(240, 227, 196, 0.92));
+      border-color: rgba(225, 29, 72, 0.4);
+    }
+    body.light-mode .mdc-lane.lane-a .mdc-pan-chip { color: #0369a1; background: #f6edd4; border-color: rgba(2, 132, 199, 0.35); }
+    body.light-mode .mdc-lane.lane-b .mdc-pan-chip { color: #be123c; background: #f6edd4; border-color: rgba(225, 29, 72, 0.35); }
+    body.light-mode .mdc-pill.phase { color: #b45309; background: rgba(217, 119, 6, 0.14); border-color: rgba(217, 119, 6, 0.42); }
+    body.light-mode .mdc-pill.fx { color: #6d28d9; background: rgba(124, 58, 237, 0.13); border-color: rgba(124, 58, 237, 0.36); }
+    body.light-mode .mdc-split-wrap::before,
+    body.light-mode .mdc-split-wrap::after { border-color: #b59d6d; }
   </style>
 </head>
 <body data-theme="glyph-dark">
@@ -1380,7 +1682,7 @@
 
         <!-- TRUE S-CURVE PEDALBOARD CHAIN (3 ROWS: 4 -> 4 <- 3 · BIG PEDALS, ALL 11 VISIBLE) -->
         <div class="card chain-card">
-          <div class="chain-s-board">
+          <div class="chain-s-board" id="mChainSBoard">
             <svg class="chain-s-svg" viewBox="0 0 400 282" preserveAspectRatio="none" aria-hidden="true">
               <path class="chain-s-cable-shadow" d="M 24 47 L 385 47 C 397 47 397 141 385 141 L 15 141 C 3 141 3 235 15 235 L 372 235" transform="translate(0,3)"/>
               <path class="chain-s-cable-outer"  d="M 24 47 L 385 47 C 397 47 397 141 385 141 L 15 141 C 3 141 3 235 15 235 L 372 235"/>
@@ -1404,6 +1706,8 @@
               <button type="button" class="cable-jack" id="mJackOut">OUT</button>
             </div>
           </div>
+          <!-- VISUAL DUAL CHAIN VIEWER (SHOWN AUTOMATICALLY WHEN DUAL CHAIN IS ACTIVE) -->
+          <div class="chain-dc-board hidden" id="mChainDualBoard"></div>
         </div>
 
         <!-- LIVE ROTARY KNOB DECK (PAGINATED + TAP-TO-ARM) -->
@@ -2062,6 +2366,7 @@
       { id: "fuego-altar",       name: "Fuego de Altar",    c: "#0f1113", dot: "#f59e0b" },
       { id: "obsidiana-carmesi", name: "Obsidiana Carmesí", c: "#0f1113", dot: "#e11d48" },
       { id: "cobalto-nocturno",  name: "Cobalto Nocturno",  c: "#0f1113", dot: "#3b82f6" },
+      { id: "noche-carmesi",     name: "Noche Carmesí",     c: "#050507", dot: "#d71921" },
       { id: "escenario-polar",   name: "Escenario Polar",   c: "#0f1113", dot: "#38bdf8" },
       { id: "brasas-vivo",       name: "Brasas del Vivo",   c: "#0f1113", dot: "#f97316" },
       { id: "consola-esmeralda", name: "Consola Esmeralda", c: "#0f1113", dot: "#10b981" },
@@ -2069,7 +2374,7 @@
       { id: "acustica-indigo",   name: "Acústica Índigo",   c: "#0f1113", dot: "#6366f1" },
       { id: "atmosfera-violeta", name: "Atmósfera Violeta", c: "#0f1113", dot: "#a855f7" },
       { id: "bruma-nordica",     name: "Bruma Nórdica",     c: "#0f1113", dot: "#67b7d1" },
-      { id: "pergamino-vintage", name: "Pergamino Vintage", c: "#0f1113", dot: "#d97706" },
+      { id: "pergamino-vintage", name: "Pergamino Vintage", c: "#f1eadc", dot: "#c2410c" },
       { id: "rosa-neon",         name: "Rosa Neón",         c: "#0f1113", dot: "#ec4899" },
       { id: "menta-electrica",   name: "Menta Eléctrica",   c: "#0f1113", dot: "#2dd4bf" },
       { id: "oro-estudio",       name: "Oro Estudio",       c: "#0f1113", dot: "#eab308" },
@@ -2521,7 +2826,10 @@
             M.prefs.darkMode = lsRaw.darkMode;
             changed = true;
           }
-          if (changed) applyPrefs();
+          if (changed) {
+            applyPrefs();
+            if (M.cat) renderAll();
+          }
         }
       } catch (_) {}
     }
@@ -3420,12 +3728,120 @@
       };
 
       const chainArr = p.chain || [];
-      // Row 1 (L -> R): blocks 0, 1, 2, 3
-      chainArr.slice(0, 4).forEach((modIdx, i) => { const el = makeChainBlock(modIdx, i); if (el) r1.appendChild(el); });
-      // Row 2 (R -> L): blocks 4, 5, 6, 7 reversed so signal flows continuously around the right bend
-      chainArr.slice(4, 8).map((modIdx, i) => ({ modIdx, pos: 4 + i })).reverse().forEach(({ modIdx, pos }) => { const el = makeChainBlock(modIdx, pos); if (el) r2.appendChild(el); });
-      // Row 3 (L -> R): blocks 8, 9, 10 -> OUT
-      chainArr.slice(8).forEach((modIdx, i) => { const el = makeChainBlock(modIdx, 8 + i); if (el) r3.appendChild(el); });
+      const dc = !isOffline() ? M.dev?.dualChain : null;
+      const isDualOn = !!(dc && dc.enabled);
+      const sBoard = $("mChainSBoard");
+      const dcBoard = $("mChainDualBoard");
+
+      if (isDualOn && sBoard && dcBoard) {
+        sBoard.classList.add("hidden");
+        dcBoard.classList.remove("hidden");
+        dcBoard.innerHTML = "";
+
+        const st = Math.max(0, Math.min(chainArr.length, Number(dc.start ?? 3)));
+        const sp = Math.max(st, Math.min(chainArr.length, Number(dc.split ?? 6)));
+        const en = Math.max(sp, Math.min(chainArr.length, Number(dc.end ?? 9)));
+        const blend = Math.round(Number(dc.blend ?? 50));
+        const panOk = dc.branchPanSupported !== false;
+        const panAVal = Math.max(-100, Math.min(100, Math.round(Number(dc.panA || 0))));
+        const panBVal = Math.max(-100, Math.min(100, Math.round(Number(dc.panB || 0))));
+        const fmtPan = (v) => (v === 0 ? "C" : (v < 0 ? `L${Math.abs(v)}` : `R${v}`));
+        const fx = dc.chainFx || { enabled: false, mode: "off", sendGroup: 2, sendRank: 0, returnGroup: 2, returnRank: 0 };
+
+        const top = document.createElement("div");
+        top.className = "mdc-topbar";
+        top.innerHTML = `
+          <div class="mdc-badge-group">
+            <button type="button" class="cable-jack" style="width:auto;padding:4px 8px;" id="mDcJackIn">IN</button>
+            <button type="button" class="mdc-pill mix" id="mDcOpenMixer">DUAL · MIX ${blend}%</button>
+            ${dc.inverted ? `<span class="mdc-pill phase">Ø FASE B</span>` : ""}
+            ${fx.enabled ? `<span class="mdc-pill fx">FX ${fx.mode === "parallel" ? "PAR" : "SER"}</span>` : ""}
+          </div>
+          <button type="button" class="cable-jack" style="width:auto;padding:4px 8px;" id="mDcJackOut">OUT</button>
+        `;
+        top.querySelector("#mDcJackIn")?.addEventListener("click", () => $("mJackIn")?.click());
+        top.querySelector("#mDcJackOut")?.addEventListener("click", () => $("mJackOut")?.click());
+        top.querySelector("#mDcOpenMixer")?.addEventListener("click", () => {
+          const body = $("mDualBody");
+          if (body && body.classList.contains("hidden")) {
+            body.classList.remove("hidden");
+            if ($("mDualToggleBtn")) $("mDualToggleBtn").textContent = "Ocultar";
+          }
+          $("mDualCard")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+        });
+        dcBoard.appendChild(top);
+
+        const buildLane = (groupIdx, label, items, posOffset, extraCls = "", rightChip = "") => {
+          const lane = document.createElement("div");
+          lane.className = `mdc-lane ${extraCls}`.trim();
+          lane.innerHTML = `
+            <div class="mdc-lane-head">
+              <span class="mdc-lane-tag">${label}</span>
+              ${rightChip ? `<span class="mdc-pan-chip">${rightChip}</span>` : ""}
+            </div>
+            <div class="mdc-tiles"></div>
+          `;
+          const wrap = lane.querySelector(".mdc-tiles");
+          const hasSend = fx.enabled && Number(fx.sendGroup) === groupIdx;
+          const hasRet = fx.enabled && Number(fx.returnGroup) === groupIdx;
+          const makePin = (kind) => {
+            const pin = document.createElement("span");
+            pin.className = `mdc-fx-pin ${kind}`;
+            pin.textContent = kind === "send" ? "SND" : "RET";
+            return pin;
+          };
+          if (items.length === 0) {
+            if (hasSend) wrap.appendChild(makePin("send"));
+            const emp = document.createElement("span");
+            emp.className = "mdc-empty";
+            emp.textContent = "Directo (sin bloques)";
+            wrap.appendChild(emp);
+            if (hasRet) wrap.appendChild(makePin("ret"));
+          } else {
+            for (let i = 0; i <= items.length; i++) {
+              if (hasSend && Number(fx.sendRank) === i) wrap.appendChild(makePin("send"));
+              if (hasRet && Number(fx.returnRank) === i) wrap.appendChild(makePin("ret"));
+              if (i < items.length) {
+                const el = makeChainBlock(items[i], posOffset + i);
+                if (el) wrap.appendChild(el);
+              }
+            }
+          }
+          return lane;
+        };
+
+        const preItems = chainArr.slice(0, st);
+        const aItems = chainArr.slice(st, sp);
+        const bItems = chainArr.slice(sp, en);
+        const postItems = chainArr.slice(en);
+
+        if (preItems.length > 0 || (fx.enabled && (fx.sendGroup === 0 || fx.returnGroup === 0))) {
+          dcBoard.appendChild(buildLane(0, "ENTRADA · PRE", preItems, 0));
+        }
+
+        const splitWrap = document.createElement("div");
+        splitWrap.className = "mdc-split-wrap";
+        splitWrap.appendChild(
+          buildLane(1, `<span class="mdc-dot a">A</span> RAMA A`, aItems, st, "lane-a", panOk ? `PAN ${fmtPan(panAVal)}` : `${100 - blend}%`)
+        );
+        splitWrap.appendChild(
+          buildLane(2, `<span class="mdc-dot b">B</span> RAMA B`, bItems, sp, "lane-b", panOk ? `PAN ${fmtPan(panBVal)}` : `${blend}%`)
+        );
+        dcBoard.appendChild(splitWrap);
+
+        if (postItems.length > 0 || (fx.enabled && (fx.sendGroup === 3 || fx.returnGroup === 3))) {
+          dcBoard.appendChild(buildLane(3, "SALIDA · POST", postItems, en));
+        }
+      } else {
+        if (sBoard) sBoard.classList.remove("hidden");
+        if (dcBoard) dcBoard.classList.add("hidden");
+        // Row 1 (L -> R): blocks 0, 1, 2, 3
+        chainArr.slice(0, 4).forEach((modIdx, i) => { const el = makeChainBlock(modIdx, i); if (el) r1.appendChild(el); });
+        // Row 2 (R -> L): blocks 4, 5, 6, 7 reversed so signal flows continuously around the right bend
+        chainArr.slice(4, 8).map((modIdx, i) => ({ modIdx, pos: 4 + i })).reverse().forEach(({ modIdx, pos }) => { const el = makeChainBlock(modIdx, pos); if (el) r2.appendChild(el); });
+        // Row 3 (L -> R): blocks 8, 9, 10 -> OUT
+        chainArr.slice(8).forEach((modIdx, i) => { const el = makeChainBlock(modIdx, 8 + i); if (el) r3.appendChild(el); });
+      }
     }
 
     async function toggleModuleBypass(modIdx) {

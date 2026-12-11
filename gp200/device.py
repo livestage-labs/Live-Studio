@@ -626,7 +626,7 @@ class Gp200Device:
             "blocks": blocks,
         }
 
-    def _build_offline_payload(self) -> dict:
+    def _build_offline_payload(self, bump_revision: bool = True) -> dict:
         if self.offline_doc is None:
             self.offline_doc = PresetDocument.create_blank(self.catalog, "New Offline", 0)
             self.offline_chain = self.offline_doc.extract_dual_chain_local()
@@ -650,7 +650,10 @@ class Gp200Device:
             "namCount": sum(1 for s in self.nam_slots_cache if s.get("used")),
             "presetNames": dict(self.preset_names),
         }
-        return self._bump_revision(payload)
+        if bump_revision:
+            return self._bump_revision(payload)
+        payload["uiRevision"] = self.ui_revision
+        return payload
 
     def _build_state_payload(
         self,
@@ -658,6 +661,7 @@ class Gp200Device:
         chain: dict | None,
         scene: dict | None,
         pan: dict | None = None,
+        bump_revision: bool = True,
     ) -> dict:
         preset_dict = doc.to_dict(self.catalog, artwork_resolver=self.resolve_artwork)
         self._remember_preset_name(preset_dict["index"], preset_dict["name"])
@@ -685,7 +689,10 @@ class Gp200Device:
             "namCount": sum(1 for s in self.nam_slots_cache if s.get("used")),
             "presetNames": dict(self.preset_names),
         }
-        return self._bump_revision(payload)
+        if bump_revision:
+            return self._bump_revision(payload)
+        payload["uiRevision"] = self.ui_revision
+        return payload
 
     def get_full_state(self) -> dict:
         if self.offline_mode:
@@ -2682,19 +2689,52 @@ class Gp200Device:
                 self.last_chain = chain
                 self.last_branch_pan = None
             scene = self._read_scene_state(doc)
-            payload = self._build_state_payload(doc, chain, scene, pan=pan)
-            # Compact fingerprint of active slot + preset bytes + active scene + dual chain + pan A/B + chain FX loop
-            pan_fp = f"{pan['panA']},{pan['panB']}" if pan else "none"
-            fp = (
-                f"{doc.index}:{crc32_bytes(doc.to_bytes()):08x}:"
-                f"{scene.get('status') if scene else -1}:"
-                f"{int(bool(chain and chain.get('enabled')))}:"
-                f"{pan_fp}:{doc.routing_word(1):08x}"
-            )
-            if fp != self._last_poll_fp:
+            payload = self._build_state_payload(doc, chain, scene, pan=pan, bump_revision=False)
+            # Semantic fingerprint of actual preset state (avoids phantom redraws from volatile raw firmware bytes)
+            pr = payload.get("preset") or {}
+            ef_sig = [
+                (
+                    e.get("module"),
+                    e.get("code"),
+                    bool(e.get("enabled")),
+                    [round(float(v), 2) if isinstance(v, (int, float)) else v for v in (e.get("parameters") or [])],
+                )
+                for e in (pr.get("effects") or [])
+            ]
+            semantic_blob = json.dumps(
+                {
+                    "idx": doc.index,
+                    "name": pr.get("name"),
+                    "vol": round(float(pr.get("volume", 0) or 0), 2),
+                    "tempo": round(float(pr.get("tempo", 0) or 0), 2),
+                    "order": pr.get("order"),
+                    "fxMode": pr.get("fxLoopMode"),
+                    "fxSend": pr.get("fxLoopSend"),
+                    "fxRet": pr.get("fxLoopReturn"),
+                    "rw1": doc.routing_word(1),
+                    "scene": scene.get("status") if scene else -1,
+                    "dc": {
+                        "en": bool(chain and chain.get("enabled")),
+                        "st": chain.get("start") if chain else None,
+                        "sp": chain.get("split") if chain else None,
+                        "ed": chain.get("end") if chain else None,
+                        "bl": round(float(chain.get("blend", 50.0) or 50.0), 2) if chain else None,
+                        "al": chain.get("align") if chain else None,
+                        "inv": bool(chain.get("inverted")) if chain else None,
+                    },
+                    "pan": [round(float(pan["panA"]), 2), round(float(pan["panB"]), 2)] if pan else None,
+                    "ef": ef_sig,
+                },
+                sort_keys=True,
+                separators=(",", ":"),
+            ).encode("utf-8")
+            fp = f"{doc.index}:{crc32_bytes(semantic_blob):08x}"
+            changed = fp != self._last_poll_fp
+            if changed:
                 self._last_poll_fp = fp
                 self._bump_revision(payload)
-            return {"changed": True, "fingerprint": fp, "state": payload}
+                return {"changed": True, "fingerprint": fp, "state": payload}
+            return {"changed": False, "fingerprint": fp}
         except Exception as e:
             return {"changed": False, "error": str(e)}
         finally:

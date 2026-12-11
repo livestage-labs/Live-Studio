@@ -14,7 +14,7 @@
     <img src="https://img.shields.io/badge/Portal_Oficial-Descargar-D71921?style=for-the-badge&logo=githubpages&logoColor=white" alt="Portal Oficial de Descargas" />
   </a>
   <a href="https://livestage-labs.github.io/">
-    <img src="https://img.shields.io/badge/Versi%C3%B3n-v1.8.0-10b981?style=for-the-badge" alt="Versión v1.8.0" />
+    <img src="https://img.shields.io/badge/Versi%C3%B3n-v1.8.1-10b981?style=for-the-badge" alt="Versión v1.8.1" />
   </a>
   <img src="https://img.shields.io/badge/Plataformas-Windows_%C2%B7_Linux_%C2%B7_Android-0ea5e9?style=for-the-badge" alt="Windows · Linux · Android" />
   <br/>
@@ -26,14 +26,11 @@
 
 ---
 
-## Novedades en v1.8.0
+## Novedades en v1.8.1
 
-- **Soporte para Goaltoday Mod v0.8**: Pan A / Pan B independiente, uso simultáneo de **Dual Chain + FX Loop externo** (Serie / Paralelo) y gestión completa de los 32 slots NAM (renombrar, exportar y respaldar en `.zip`).
-- **Actualizador nativo de Firmware (Windows y Linux)**: actualizá en 1 clic al último Mod Goaltoday (conservando tus NAMs instalados), volvé al Firmware Stock oficial de Valeton o cargá tu propio archivo `.bin`.
-- **Dual Chain rediseñado**: vista real de 2 cadenas paralelas (A / B) con arrastre fluido entre cadenas y panel de mezcla desplegable.
-- **Global completo (PC y Android)**: todos los ajustes globales de la GP-200 más control en vivo de **Afinador, Looper, Tap Tempo, EXP 1 y CTRL 1–8**.
-- **Backup de Presets + Escenas**: nuevo botón en Librería para respaldar todos los presets junto con sus 4 escenas en `.zip`.
-- **Interfaz más limpia**: apartado NAM reorganizado (Mis NAMs, Cabinas IR y TONE3000) e íconos SVG profesionales en toda la app.
+- **Visor de Dual Chain en Android**: muestra la cadena paralela (Entrada, Rama A / Rama B con Pan, mezcla A/B y pines de FX Loop) cuando Dual Chain está activo.
+- **Modo claro Pergamino cálido y nuevo tema Noche Carmesí**: paleta pergamino más cómoda para la vista en todos los temas claros, cable trenzado claro con acento y regreso del tema oscuro rojo como **Noche Carmesí**.
+- **Estabilidad en PC**: corregido el parpadeo de paneles y bloques por re-dibujados innecesarios del auto-sync y mejorada la selección de bloques con clic.
 
 ---
 

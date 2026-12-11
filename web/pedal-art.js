@@ -13,6 +13,58 @@ window.PedalArt = (() => {
       .replace(/>/g, "&gt;")
       .replace(/"/g, "&quot;");
 
+  function isLightUi(lightOpt) {
+    if (typeof lightOpt === "boolean") return lightOpt;
+    return typeof document !== "undefined" && !!document.body?.classList?.contains("light-mode");
+  }
+
+  function hexRgb(h) {
+    const m = String(h || "").trim().match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
+    if (!m) return null;
+    const s = m[1].length === 3 ? m[1].split("").map((c) => c + c).join("") : m[1];
+    return [parseInt(s.slice(0, 2), 16), parseInt(s.slice(2, 4), 16), parseInt(s.slice(4, 6), 16)];
+  }
+
+  function hexLuma(h) {
+    const c = hexRgb(h);
+    return c ? (0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]) : 128;
+  }
+
+  function hexSat(h) {
+    const c = hexRgb(h);
+    if (!c) return 0;
+    const mx = Math.max(c[0], c[1], c[2]);
+    const mn = Math.min(c[0], c[1], c[2]);
+    return mx === 0 ? 0 : (mx - mn) / mx;
+  }
+
+  function mixHex(hexA, hexB, t) {
+    const a = hexRgb(hexA);
+    const b = hexRgb(hexB);
+    if (!a || !b) return hexB || hexA || "#efe6d5";
+    const r = Math.round(a[0] + (b[0] - a[0]) * t);
+    const g = Math.round(a[1] + (b[1] - a[1]) * t);
+    const bl = Math.round(a[2] + (b[2] - a[2]) * t);
+    return `#${[r, g, bl].map((v) => Math.max(0, Math.min(255, v)).toString(16).padStart(2, "0")).join("")}`;
+  }
+
+  // Keep vibrant colors rich & punchy in Light Mode; only lift pitch-black/charcoal into warm studio cream/titanium
+  function lightModeFinish(topHex, botHex, fallbackTop = "#ece3d2", fallbackBot = "#cfc2aa") {
+    const isDarkNeutral = hexSat(topHex) < 0.24 && hexLuma(topHex) < 82;
+    const isVeryDarkColor = hexLuma(topHex) < 52;
+    if (isDarkNeutral) {
+      return { top: fallbackTop, bot: fallbackBot, isLightBody: true };
+    }
+    if (isVeryDarkColor) {
+      const liftedTop = mixHex(topHex, "#f5ede0", 0.34);
+      const liftedBot = mixHex(botHex, topHex, 0.55);
+      return { top: liftedTop, bot: mixHex(liftedBot, "#e8dcc6", 0.2), isLightBody: hexLuma(liftedTop) > 165 };
+    }
+    const vividTop = mixHex(topHex, "#ffffff", 0.08);
+    const vividBot = mixHex(botHex, topHex, 0.42);
+    return { top: vividTop, bot: vividBot, isLightBody: hexLuma(vividTop) > 175 };
+  }
+
   function normParam(ef, idx, fallback = 0.5) {
     const pd = ef.paramDefs?.[idx];
     const v = ef.parameters?.[pd ? pd.slot : idx];
@@ -233,7 +285,7 @@ window.PedalArt = (() => {
     `;
   }
 
-  function namArcKnob(cx, cy, r, norm, accent, bg = "#0d0f16") {
+  function namArcKnob(cx, cy, r, norm, accent, bg = "#0d0f16", light = false) {
     const deg = -135 + norm * 270;
     const rad = ((deg - 90) * Math.PI) / 180;
     const x2 = cx + (r - 2.2) * Math.cos(rad);
@@ -242,13 +294,17 @@ window.PedalArt = (() => {
     const circ = 2 * Math.PI * arcR;
     const maxArc = circ * 0.75;
     const fillArc = Math.max(2, maxArc * norm);
+    const trackCol = light ? "rgba(64,46,24,0.16)" : "rgba(255,255,255,0.12)";
+    const bodyFill = light ? "#fbf6ec" : bg;
+    const bodyStroke = light ? "#cbb99b" : "rgba(255,255,255,0.22)";
+    const ptrCol = light ? "#2b2118" : "#f8fafc";
     return `
-      <circle cx="${cx}" cy="${cy}" r="${arcR.toFixed(1)}" fill="none" stroke="rgba(255,255,255,0.12)" stroke-width="1.8"
+      <circle cx="${cx}" cy="${cy}" r="${arcR.toFixed(1)}" fill="none" stroke="${trackCol}" stroke-width="1.8"
               stroke-dasharray="${maxArc.toFixed(1)} ${circ.toFixed(1)}" transform="rotate(135 ${cx} ${cy})" stroke-linecap="round"/>
       <circle cx="${cx}" cy="${cy}" r="${arcR.toFixed(1)}" fill="none" stroke="${accent}" stroke-width="1.9"
               stroke-dasharray="${fillArc.toFixed(1)} ${circ.toFixed(1)}" transform="rotate(135 ${cx} ${cy})" stroke-linecap="round"/>
-      <circle cx="${cx}" cy="${cy}" r="${r}" fill="${bg}" stroke="rgba(255,255,255,0.22)" stroke-width="1.1"/>
-      <line x1="${cx}" y1="${cy}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="#f8fafc" stroke-width="1.6" stroke-linecap="round"/>
+      <circle cx="${cx}" cy="${cy}" r="${r}" fill="${bodyFill}" stroke="${bodyStroke}" stroke-width="1.1"/>
+      <line x1="${cx}" y1="${cy}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${ptrCol}" stroke-width="1.6" stroke-linecap="round"/>
     `;
   }
 
@@ -622,9 +678,9 @@ window.PedalArt = (() => {
     `;
   }
 
-  function renderRealistic(ef) {
-    const P = themePalette("color-dark");
-    const uid = `r_${ef.familyName || "X"}_${ef.module ?? 0}_${ef.family ?? 0}_${ef.ordinal ?? 0}`;
+  function renderRealistic(ef, light = false) {
+    const P = themePalette(light ? "mono-light" : "color-dark");
+    const uid = `r_${light ? "l_" : ""}${ef.familyName || "X"}_${ef.module ?? 0}_${ef.family ?? 0}_${ef.ordinal ?? 0}`;
     const k0 = normParam(ef, 0, 0.5), k1 = normParam(ef, 1, 0.5), k2 = normParam(ef, 2, 0.5);
     const col = FAMILY_HEX[ef.familyName] || "#f97316";
     const plate = esc(ef.algorithmName.slice(0, 11).toUpperCase());
@@ -701,54 +757,66 @@ window.PedalArt = (() => {
     };
 
     const renderRealisticAmpHead = (a, cornerTag = "") => {
+      const ampFin = light ? lightModeFinish(a.tolexTop, a.tolexBot, "#f2e6cf", "#d2be9c") : { top: a.tolexTop, bot: a.tolexBot, isLightBody: false };
+      const lTolexTop = ampFin.top;
+      const lTolexBot = ampFin.bot;
+      const lGrille = light ? (hexLuma(a.grille) < 80 ? "#d9cab0" : mixHex(a.grille, "#e6dac4", 0.25)) : a.grille;
+      const panelDark = light && hexLuma(a.panelTop) < 85;
+      const lPanelTop = light ? (panelDark ? "#e6cfa0" : mixHex(a.panelTop, "#ffffff", 0.1)) : a.panelTop;
+      const lPanelBot = light ? (panelDark ? "#bfa16a" : mixHex(a.panelBot, a.panelTop, 0.45)) : a.panelBot;
+      const lStroke = light ? "rgba(92,70,42,0.45)" : "rgba(255,255,255,0.22)";
+      const lPatCol = light ? "rgba(74,54,30,0.22)" : "rgba(255,255,255,0.13)";
       const patSvg = a.pattern === "diamond"
-        ? `<path d="M16 32 L104 68 M16 52 L74 70 M46 26 L104 52 M104 32 L16 68 M74 26 L16 52 M104 52 L46 70" stroke="rgba(255,255,255,0.13)" stroke-width="1"/>`
+        ? `<path d="M16 32 L104 68 M16 52 L74 70 M46 26 L104 52 M104 32 L16 68 M74 26 L16 52 M104 52 L46 70" stroke="${lPatCol}" stroke-width="1"/>`
         : a.pattern === "treadplate"
-        ? `<path d="M18 32 L28 42 M38 32 L48 42 M58 32 L68 42 M78 32 L88 42 M28 52 L38 62 M48 52 L58 62 M68 52 L78 62 M88 52 L98 62" stroke="rgba(255,255,255,0.22)" stroke-width="2.2" stroke-linecap="round"/>`
+        ? `<path d="M18 32 L28 42 M38 32 L48 42 M58 32 L68 42 M78 32 L88 42 M28 52 L38 62 M48 52 L58 62 M68 52 L78 62 M88 52 L98 62" stroke="${light ? "rgba(74,54,30,0.28)" : "rgba(255,255,255,0.22)"}" stroke-width="2.2" stroke-linecap="round"/>`
         : a.pattern === "stripes"
-        ? `<path d="M14 34 H106 M14 44 H106 M14 54 H106 M14 64 H106" stroke="#f8fafc" stroke-opacity="0.32" stroke-width="2.4"/>`
+        ? `<path d="M14 34 H106 M14 44 H106 M14 54 H106 M14 64 H106" stroke="${light ? "#7a6346" : "#f8fafc"}" stroke-opacity="0.34" stroke-width="2.4"/>`
         : a.pattern === "bars"
-        ? `<path d="M14 33 H106 M14 43 H106 M14 53 H106 M14 63 H106" stroke="#94a3b8" stroke-width="2.8"/><rect x="16" y="28" width="88" height="40" fill="#ef4444" opacity="${ef.enabled ? 0.18 : 0.03}"/>`
-        : `<path d="M16 34 H104 M16 42 H104 M16 50 H104 M16 58 H104 M16 66 H104" stroke="#ffffff" stroke-opacity="0.09" stroke-width="1.4"/>`;
+        ? `<path d="M14 33 H106 M14 43 H106 M14 53 H106 M14 63 H106" stroke="${light ? "#8c7658" : "#94a3b8"}" stroke-width="2.8"/><rect x="16" y="28" width="88" height="40" fill="#ef4444" opacity="${ef.enabled ? (light ? 0.14 : 0.18) : 0.03}"/>`
+        : `<path d="M16 34 H104 M16 42 H104 M16 50 H104 M16 58 H104 M16 66 H104" stroke="${light ? "#5c462b" : "#ffffff"}" stroke-opacity="${light ? 0.16 : 0.09}" stroke-width="1.4"/>`;
 
       const k3 = normParam(ef, 3, 0.5);
       const drawAmpKnob = (cx, cy, norm) => {
         const deg = -135 + norm * 270;
         const rad = ((deg - 90) * Math.PI) / 180;
         const x2 = cx + 4.8 * Math.cos(rad), y2 = cy + 4.8 * Math.sin(rad);
-        return `<circle cx="${cx}" cy="${cy}" r="6.4" fill="${a.knobCol}" stroke="rgba(255,255,255,0.35)" stroke-width="1.1"/><line x1="${cx}" y1="${cy}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${a.ptrCol}" stroke-width="1.7" stroke-linecap="round"/>`;
+        const kFill = light ? "#2b2218" : a.knobCol;
+        const kStroke = light ? "rgba(255,250,240,0.55)" : "rgba(255,255,255,0.35)";
+        const kPtr = light ? "#fffdf7" : a.ptrCol;
+        return `<circle cx="${cx}" cy="${cy}" r="6.4" fill="${kFill}" stroke="${kStroke}" stroke-width="1.15"/><line x1="${cx}" y1="${cy}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${kPtr}" stroke-width="1.7" stroke-linecap="round"/>`;
       };
       const extraPanel = a.eq5
-        ? [82, 87, 92, 97, 102].map((x, i) => `<line x1="${x}" y1="81" x2="${x}" y2="103" stroke="#52525b" stroke-width="1.4"/><rect x="${x - 1.6}" y="${86 + (i % 2) * 7}" width="3.2" height="3.5" fill="${a.accent}"/>`).join("")
+        ? [82, 87, 92, 97, 102].map((x, i) => `<line x1="${x}" y1="81" x2="${x}" y2="103" stroke="${light ? "#7a664a" : "#52525b"}" stroke-width="1.4"/><rect x="${x - 1.6}" y="${86 + (i % 2) * 7}" width="3.2" height="3.5" fill="${a.accent}"/>`).join("")
         : a.leds4
-        ? [36, 52, 68, 84].map((x, i) => `<circle cx="${x}" cy="80" r="2.2" fill="${i === 2 && ef.enabled ? "#38bdf8" : "#1e293b"}"/>`).join("")
+        ? [36, 52, 68, 84].map((x, i) => `<circle cx="${x}" cy="80" r="2.2" fill="${i === 2 && ef.enabled ? "#0284c7" : (light ? "#baa686" : "#1e293b")}"/>`).join("")
         : "";
       const tagBadge = cornerTag
-        ? `<rect x="78" y="23" width="28" height="11" rx="3" fill="#5b3df5" stroke="#c4b5fd" stroke-width="0.8"/><text x="92" y="30.6" text-anchor="middle" font-family="Space Mono, monospace" font-size="6" font-weight="900" fill="#ffffff">${cornerTag}</text>`
+        ? `<rect x="78" y="23" width="28" height="11" rx="3" fill="#6d28d9" stroke="#ddd6fe" stroke-width="0.8"/><text x="92" y="30.6" text-anchor="middle" font-family="Space Mono, monospace" font-size="6" font-weight="900" fill="#ffffff">${cornerTag}</text>`
         : "";
 
       return `
         <svg viewBox="0 0 120 140" class="minimal-pedal-svg" aria-hidden="true">
           <defs>
-            <linearGradient id="${uid}c" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${a.tolexTop}"/><stop offset="100%" stop-color="${a.tolexBot}"/></linearGradient>
-            <linearGradient id="${uid}p" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${a.panelTop}"/><stop offset="100%" stop-color="${a.panelBot}"/></linearGradient>
+            <linearGradient id="${uid}c" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${lTolexTop}"/><stop offset="100%" stop-color="${lTolexBot}"/></linearGradient>
+            <linearGradient id="${uid}p" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${lPanelTop}"/><stop offset="100%" stop-color="${lPanelBot}"/></linearGradient>
           </defs>
-          <path d="M40 20 C40 12, 80 12, 80 20" fill="none" stroke="#525a6b" stroke-width="4" stroke-linecap="round"/>
-          <rect x="6" y="20" width="108" height="96" rx="10" fill="url(#${uid}c)" stroke="rgba(255,255,255,0.22)" stroke-width="1.5"/>
-          <rect x="12" y="26" width="96" height="44" rx="5" fill="${a.grille}" stroke="#000" stroke-width="1.5"/>
+          <path d="M40 20 C40 12, 80 12, 80 20" fill="none" stroke="${light ? "#7d684c" : "#525a6b"}" stroke-width="4" stroke-linecap="round"/>
+          <rect x="6" y="20" width="108" height="96" rx="10" fill="url(#${uid}c)" stroke="${lStroke}" stroke-width="1.6"/>
+          <rect x="12" y="26" width="96" height="44" rx="5" fill="${lGrille}" stroke="${light ? "#9b8563" : "#000"}" stroke-width="1.4"/>
           ${patSvg}
-          <rect x="24" y="40" width="72" height="17" rx="3" fill="#0d0f14" stroke="${a.accent}" stroke-width="1.2"/>
-          <text x="60" y="51.5" text-anchor="middle" font-family="Space Mono, monospace" font-size="7.2" font-weight="800" fill="${a.accent}">${a.badge}</text>
+          <rect x="24" y="40" width="72" height="17" rx="3" fill="${light ? "#2a2118" : "#0d0f14"}" stroke="${a.accent}" stroke-width="1.2"/>
+          <text x="60" y="51.5" text-anchor="middle" font-family="Space Mono, monospace" font-size="7.2" font-weight="800" fill="${light ? "#fffaf0" : a.accent}">${a.badge}</text>
           ${tagBadge}
-          <rect x="12" y="75" width="96" height="34" rx="4" fill="url(#${uid}p)" stroke="#000" stroke-width="1.2"/>
-          <circle cx="21" cy="92" r="4.5" fill="${ef.enabled ? a.jewel : "#3a1a1a"}" stroke="#cbd5e1" stroke-width="1.1"/>
-          ${ef.enabled ? `<circle cx="21" cy="92" r="8" fill="${a.jewel}" opacity="0.32"/>` : ""}
+          <rect x="12" y="75" width="96" height="34" rx="4" fill="url(#${uid}p)" stroke="${light ? "#8c7554" : "#000"}" stroke-width="1.2"/>
+          <circle cx="21" cy="92" r="4.5" fill="${ef.enabled ? a.jewel : (light ? "#c9b89c" : "#3a1a1a")}" stroke="${light ? "#6e5a3e" : "#cbd5e1"}" stroke-width="1.1"/>
+          ${ef.enabled ? `<circle cx="21" cy="92" r="8" fill="${a.jewel}" opacity="0.34"/>` : ""}
           ${drawAmpKnob(38, 92, k0)}
           ${drawAmpKnob(55, 92, k1)}
           ${drawAmpKnob(72, 92, k2)}
           ${a.eq5 ? extraPanel : `${drawAmpKnob(89, 92, k3)}${extraPanel}`}
-          <rect x="18" y="116" width="14" height="5" rx="2" fill="#0f1218"/>
-          <rect x="88" y="116" width="14" height="5" rx="2" fill="#0f1218"/>
+          <rect x="18" y="116" width="14" height="5" rx="2" fill="${light ? "#8c785c" : "#0f1218"}"/>
+          <rect x="88" y="116" width="14" height="5" rx="2" fill="${light ? "#8c785c" : "#0f1218"}"/>
         </svg>
       `;
     };
@@ -759,10 +827,44 @@ window.PedalArt = (() => {
         const matchedAmp = matchAmpByName(cleanNam);
         if (matchedAmp) return renderRealisticAmpHead(matchedAmp, "NAM");
         const matchedPedal = resolveCatalogStompSpec({ ...ef, familyName: "DST", algorithmName: cleanNam }, true);
-        if (matchedPedal) return renderRealisticStompSvg(ef, uid, { ...matchedPedal, cornerTag: "NAM" });
+        if (matchedPedal) return renderRealisticStompSvg(ef, uid, { ...matchedPedal, cornerTag: "NAM" }, light);
       }
       const k3 = normParam(ef, 3, 0.5);
       const rawNam = esc((cleanNam || "NAM").slice(0, 12).toUpperCase());
+      if (light) {
+        return `
+          <svg viewBox="0 0 120 140" class="minimal-pedal-svg" aria-hidden="true">
+            <defs>
+              <linearGradient id="${uid}nb" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0%" stop-color="#fffdf9"/><stop offset="45%" stop-color="#f6f0fa"/><stop offset="100%" stop-color="#e9dff2"/>
+              </linearGradient>
+              <linearGradient id="${uid}nh" x1="0" y1="0" x2="1" y2="0">
+                <stop offset="0%" stop-color="#7c3aed"/><stop offset="100%" stop-color="#9333ea"/>
+              </linearGradient>
+            </defs>
+            <rect x="8" y="14" width="104" height="110" rx="12" fill="url(#${uid}nb)" stroke="${ef.enabled ? "#8b5cf6" : "#c7b9a2"}" stroke-width="1.7"/>
+            <rect x="12" y="18" width="96" height="102" rx="9" fill="none" stroke="rgba(124,58,237,0.14)" stroke-width="1"/>
+            <rect x="15" y="21" width="90" height="23" rx="6" fill="url(#${uid}nh)" opacity="${ef.enabled ? 0.94 : 0.42}"/>
+            <path d="M21 32.5 Q25 24 29 32.5 T37 32.5" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round"/>
+            <text x="64" y="36" text-anchor="middle" font-family="Space Grotesk, sans-serif" font-size="13" font-weight="900" fill="#ffffff" letter-spacing="1.6">NAM</text>
+            <circle cx="96" cy="32.5" r="3.4" fill="${ef.enabled ? "#4ade80" : "#e2d9ee"}" stroke="#5b21b6" stroke-width="1"/>
+            <rect x="15" y="49" width="90" height="19" rx="5" fill="#f3ecff" stroke="#cbb8f5" stroke-width="1.2"/>
+            <text x="60" y="61" text-anchor="middle" font-family="Space Mono, monospace" font-size="6.6" font-weight="700" fill="${ef.enabled ? "#4c1d95" : "#7a6d85"}">${rawNam}</text>
+            <g opacity="${ef.enabled ? 1 : 0.48}">
+              ${namArcKnob(27, 90, 7.2, k0, "#7c3aed", "#fbf6ec", true)}
+              ${namArcKnob(49, 90, 7.2, k1, "#9333ea", "#fbf6ec", true)}
+              ${namArcKnob(71, 90, 7.2, k2, "#7c3aed", "#fbf6ec", true)}
+              ${namArcKnob(93, 90, 7.2, k3, "#9333ea", "#fbf6ec", true)}
+            </g>
+            <text x="27" y="109" text-anchor="middle" font-family="Space Mono, monospace" font-size="4.8" font-weight="700" fill="#5e4f6e">IN</text>
+            <text x="49" y="109" text-anchor="middle" font-family="Space Mono, monospace" font-size="4.8" font-weight="700" fill="#5e4f6e">GATE</text>
+            <text x="71" y="109" text-anchor="middle" font-family="Space Mono, monospace" font-size="4.8" font-weight="700" fill="#5e4f6e">EQ</text>
+            <text x="93" y="109" text-anchor="middle" font-family="Space Mono, monospace" font-size="4.8" font-weight="700" fill="#5e4f6e">OUT</text>
+            <rect x="20" y="114" width="80" height="4" rx="2" fill="#e2d6ee"/>
+            <rect x="20" y="114" width="${ef.enabled ? 52 : 12}" height="4" rx="2" fill="#8b5cf6"/>
+          </svg>
+        `;
+      }
       return `
         <svg viewBox="0 0 120 140" class="minimal-pedal-svg" aria-hidden="true">
           <defs>
@@ -880,11 +982,11 @@ window.PedalArt = (() => {
       if (isIrSlot && !c) {
         return `
           <svg viewBox="0 0 120 140" class="minimal-pedal-svg" aria-hidden="true">
-            <rect x="12" y="16" width="96" height="108" rx="11" fill="#0d131f" stroke="${ef.enabled ? "#38bdf8" : "#334155"}" stroke-width="1.8"/>
-            <rect x="20" y="26" width="80" height="54" rx="6" fill="#050810" stroke="#1e3a5f" stroke-width="1.2"/>
-            <path d="M24 53 L34 53 L39 34 L45 70 L51 42 L57 62 L63 48 L70 57 L78 53 L96 53" fill="none" stroke="${ef.enabled ? "#38bdf8" : "#475569"}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
-            <text x="60" y="96" text-anchor="middle" font-family="Space Grotesk, sans-serif" font-size="11" font-weight="900" fill="#38bdf8" letter-spacing="1">CUSTOM IR</text>
-            <text x="60" y="111" text-anchor="middle" font-family="Space Mono, monospace" font-size="6.4" font-weight="700" fill="#cbd5e1">${shortLbl}</text>
+            <rect x="12" y="16" width="96" height="108" rx="11" fill="${light ? "#fdfaf2" : "#0d131f"}" stroke="${ef.enabled ? "#0284c7" : (light ? "#c7b9a2" : "#334155")}" stroke-width="1.8"/>
+            <rect x="20" y="26" width="80" height="54" rx="6" fill="${light ? "#f0e7d5" : "#050810"}" stroke="${light ? "#cbb99b" : "#1e3a5f"}" stroke-width="1.2"/>
+            <path d="M24 53 L34 53 L39 34 L45 70 L51 42 L57 62 L63 48 L70 57 L78 53 L96 53" fill="none" stroke="${ef.enabled ? (light ? "#0284c7" : "#38bdf8") : (light ? "#9a8a72" : "#475569")}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+            <text x="60" y="96" text-anchor="middle" font-family="Space Grotesk, sans-serif" font-size="11" font-weight="900" fill="${light ? "#0369a1" : "#38bdf8"}" letter-spacing="1">CUSTOM IR</text>
+            <text x="60" y="111" text-anchor="middle" font-family="Space Mono, monospace" font-size="6.4" font-weight="700" fill="${light ? "#574938" : "#cbd5e1"}">${shortLbl}</text>
           </svg>
         `;
       }
@@ -892,11 +994,17 @@ window.PedalArt = (() => {
         c = { cones: explicitCones || 4, tolexTop: "#2b2f3a", tolexBot: "#111319", cloth: "#16181f", piping: "#f8fafc", badgeCol: "#facc15", badgeTxt: shortLbl.slice(0, 7), pattern: "mesh", silverCap: false };
       }
 
+      const cabFin = light ? lightModeFinish(c.tolexTop, c.tolexBot, "#efe2ca", "#cbb795") : { top: c.tolexTop, bot: c.tolexBot, isLightBody: false };
+      const lCabTop = cabFin.top;
+      const lCabBot = cabFin.bot;
+      const lCloth = light ? (hexLuma(c.cloth) < 75 ? "#d8c7aa" : mixHex(c.cloth, "#e6d8be", 0.22)) : c.cloth;
+      const lPiping = light ? mixHex(c.piping, "#9b8563", 0.35) : c.piping;
+
       const drawCone = (cx, cy, r) => `
-        <circle cx="${cx}" cy="${cy}" r="${r}" fill="#090a0e" opacity="0.72"/>
-        <circle cx="${cx}" cy="${cy}" r="${(r * 0.88).toFixed(1)}" fill="url(#${uid}cone)" stroke="rgba(255,255,255,0.12)" stroke-width="0.9"/>
-        <circle cx="${cx}" cy="${cy}" r="${(r * 0.62).toFixed(1)}" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="0.8"/>
-        <circle cx="${cx}" cy="${cy}" r="${(r * 0.36).toFixed(1)}" fill="${c.silverCap ? "#e2e8f0" : `url(#${uid}cap)`}" stroke="rgba(0,0,0,0.65)" stroke-width="0.9"/>
+        <circle cx="${cx}" cy="${cy}" r="${r}" fill="${light ? "#b8a382" : "#090a0e"}" opacity="${light ? "0.7" : "0.72"}"/>
+        <circle cx="${cx}" cy="${cy}" r="${(r * 0.88).toFixed(1)}" fill="url(#${uid}cone)" stroke="${light ? "rgba(74,54,30,0.28)" : "rgba(255,255,255,0.12)"}" stroke-width="0.9"/>
+        <circle cx="${cx}" cy="${cy}" r="${(r * 0.62).toFixed(1)}" fill="none" stroke="${light ? "rgba(74,54,30,0.2)" : "rgba(255,255,255,0.08)"}" stroke-width="0.8"/>
+        <circle cx="${cx}" cy="${cy}" r="${(r * 0.36).toFixed(1)}" fill="${c.silverCap ? "#f1f5f9" : `url(#${uid}cap)`}" stroke="${light ? "rgba(74,54,30,0.4)" : "rgba(0,0,0,0.65)"}" stroke-width="0.9"/>
       `;
       const conesSvg = c.cones === 4
         ? [[42, 50], [78, 50], [42, 86], [78, 86]].map(([cx, cy]) => drawCone(cx, cy, 15.5)).join("")
@@ -905,37 +1013,37 @@ window.PedalArt = (() => {
         : drawCone(60, 68, 26.5);
 
       const weaveSvg = c.pattern === "diamond"
-        ? `<path d="M22 36 L98 100 M22 56 L78 104 M42 32 L98 80 M98 36 L22 100 M78 32 L22 80 M98 56 L42 104" stroke="rgba(212,175,55,0.18)" stroke-width="1"/>`
+        ? `<path d="M22 36 L98 100 M22 56 L78 104 M42 32 L98 80 M98 36 L22 100 M78 32 L22 80 M98 56 L42 104" stroke="${light ? "rgba(130,94,42,0.28)" : "rgba(212,175,55,0.18)"}" stroke-width="1"/>`
         : c.pattern === "bars"
-        ? `<path d="M21 44 H99 M21 56 H99 M21 68 H99 M21 80 H99 M21 92 H99" stroke="#94a3b8" stroke-opacity="0.35" stroke-width="2.2"/>`
-        : `<path d="M22 44 H98 M22 56 H98 M22 68 H98 M22 80 H98 M22 92 H98 M36 32 V104 M52 32 V104 M68 32 V104 M84 32 V104" stroke="rgba(255,255,255,0.07)" stroke-width="0.8"/>`;
+        ? `<path d="M21 44 H99 M21 56 H99 M21 68 H99 M21 80 H99 M21 92 H99" stroke="${light ? "#8c7658" : "#94a3b8"}" stroke-opacity="0.38" stroke-width="2.2"/>`
+        : `<path d="M22 44 H98 M22 56 H98 M22 68 H98 M22 80 H98 M22 92 H98 M36 32 V104 M52 32 V104 M68 32 V104 M84 32 V104" stroke="${light ? "rgba(74,54,30,0.16)" : "rgba(255,255,255,0.07)"}" stroke-width="0.8"/>`;
 
       return `
         <svg viewBox="0 0 120 140" class="minimal-pedal-svg" aria-hidden="true">
           <defs>
             <linearGradient id="${uid}cab" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stop-color="${c.tolexTop}"/><stop offset="100%" stop-color="${c.tolexBot}"/>
+              <stop offset="0%" stop-color="${lCabTop}"/><stop offset="100%" stop-color="${lCabBot}"/>
             </linearGradient>
             <radialGradient id="${uid}cone" cx="45%" cy="40%" r="60%">
-              <stop offset="0%" stop-color="#2c313d"/><stop offset="70%" stop-color="#14171f"/><stop offset="100%" stop-color="#07080c"/>
+              <stop offset="0%" stop-color="${light ? "#cbb898" : "#2c313d"}"/><stop offset="70%" stop-color="${light ? "#b09c7b" : "#14171f"}"/><stop offset="100%" stop-color="${light ? "#948060" : "#07080c"}"/>
             </radialGradient>
             <radialGradient id="${uid}cap" cx="35%" cy="30%" r="65%">
-              <stop offset="0%" stop-color="#4b5563"/><stop offset="100%" stop-color="#0b0d12"/>
+              <stop offset="0%" stop-color="${light ? "#9e8a6b" : "#4b5563"}"/><stop offset="100%" stop-color="${light ? "#6e5c42" : "#0b0d12"}"/>
             </radialGradient>
           </defs>
-          <path d="M44 17 Q44 10 52 10 L68 10 Q76 10 76 17" fill="none" stroke="#18181b" stroke-width="4.5" stroke-linecap="round"/>
-          <path d="M44 17 Q44 10 52 10 L68 10 Q76 10 76 17" fill="none" stroke="#94a3b8" stroke-width="1.3" stroke-linecap="round" opacity="0.65"/>
-          <rect x="11" y="18" width="98" height="106" rx="10" fill="url(#${uid}cab)" stroke="rgba(255,255,255,0.16)" stroke-width="1.4"/>
-          <path d="M11 28 V21 Q11 18 14 18 H21 M109 28 V21 Q109 18 106 18 H99 M11 114 V121 Q11 124 14 124 H21 M109 114 V121 Q109 124 106 124 H99" fill="none" stroke="#94a3b8" stroke-width="2.4" stroke-linecap="round" opacity="0.7"/>
-          <rect x="19" y="26" width="82" height="84" rx="5" fill="${c.cloth}" stroke="${c.piping}" stroke-width="1.4" stroke-opacity="0.72"/>
+          <path d="M44 17 Q44 10 52 10 L68 10 Q76 10 76 17" fill="none" stroke="${light ? "#7d684c" : "#18181b"}" stroke-width="4.5" stroke-linecap="round"/>
+          <path d="M44 17 Q44 10 52 10 L68 10 Q76 10 76 17" fill="none" stroke="${light ? "#efe4d0" : "#94a3b8"}" stroke-width="1.3" stroke-linecap="round" opacity="0.65"/>
+          <rect x="11" y="18" width="98" height="106" rx="10" fill="url(#${uid}cab)" stroke="${light ? "rgba(92,70,42,0.45)" : "rgba(255,255,255,0.16)"}" stroke-width="1.5"/>
+          <path d="M11 28 V21 Q11 18 14 18 H21 M109 28 V21 Q109 18 106 18 H99 M11 114 V121 Q11 124 14 124 H21 M109 114 V121 Q109 124 106 124 H99" fill="none" stroke="${light ? "#7a664a" : "#94a3b8"}" stroke-width="2.4" stroke-linecap="round" opacity="0.78"/>
+          <rect x="19" y="26" width="82" height="84" rx="5" fill="${lCloth}" stroke="${lPiping}" stroke-width="1.4" stroke-opacity="0.82"/>
           ${weaveSvg}
           ${conesSvg}
-          <rect x="35" y="29" width="50" height="11" rx="2.5" fill="#0b0d12" stroke="${c.badgeCol}" stroke-width="0.9"/>
-          <text x="60" y="36.8" text-anchor="middle" font-family="Space Grotesk, sans-serif" font-size="6.4" font-weight="900" fill="${c.badgeCol}" letter-spacing="1">${c.badgeTxt}</text>
+          <rect x="35" y="29" width="50" height="11" rx="2.5" fill="${light ? "#2a2118" : "#0b0d12"}" stroke="${c.badgeCol}" stroke-width="0.9"/>
+          <text x="60" y="36.8" text-anchor="middle" font-family="Space Grotesk, sans-serif" font-size="6.4" font-weight="900" fill="${light ? "#fffaf0" : c.badgeCol}" letter-spacing="1">${c.badgeTxt}</text>
           ${isIrSlot ? `<rect x="85" y="20" width="20" height="10" rx="3" fill="#0284c7" stroke="#bae6fd" stroke-width="0.8"/><text x="95" y="27.2" text-anchor="middle" font-family="Space Mono, monospace" font-size="5.8" font-weight="900" fill="#ffffff">IR</text>` : ""}
-          <text x="60" y="119.5" text-anchor="middle" font-family="Space Mono, monospace" font-size="6.4" font-weight="800" fill="#cbd5e1" opacity="0.9">${c.cones}×12 · ${shortLbl.slice(0, 7)}</text>
-          <rect x="20" y="124" width="12" height="4" rx="1.5" fill="#090a0d"/>
-          <rect x="88" y="124" width="12" height="4" rx="1.5" fill="#090a0d"/>
+          <text x="60" y="119.5" text-anchor="middle" font-family="Space Mono, monospace" font-size="6.4" font-weight="800" fill="${light ? (cabFin.isLightBody ? "#2b2118" : "#fffaf0") : "#cbd5e1"}" opacity="0.95">${c.cones}×12 · ${shortLbl.slice(0, 7)}</text>
+          <rect x="20" y="124" width="12" height="4" rx="1.5" fill="${light ? "#8c785c" : "#090a0d"}"/>
+          <rect x="88" y="124" width="12" height="4" rx="1.5" fill="${light ? "#8c785c" : "#090a0d"}"/>
         </svg>
       `;
     }
@@ -950,211 +1058,199 @@ window.PedalArt = (() => {
         // Iconic CryBaby-inspired cast-iron rocker with sculpted waist, beveled metallic rim & ribbed rubber tread
         const grooves = [36, 42, 48, 54, 60, 66, 72, 78, 84, 90, 96, 102]
           .map((y) => `
-            <line x1="42" y1="${y}" x2="78" y2="${y}" stroke="#050608" stroke-width="2.4" stroke-linecap="round"/>
-            <line x1="42.5" y1="${y - 1.1}" x2="77.5" y2="${y - 1.1}" stroke="rgba(255,255,255,0.13)" stroke-width="0.9" stroke-linecap="round"/>
+            <line x1="42" y1="${y}" x2="78" y2="${y}" stroke="${light ? "#b9a88e" : "#050608"}" stroke-width="2.4" stroke-linecap="round"/>
+            <line x1="42.5" y1="${y - 1.1}" x2="77.5" y2="${y - 1.1}" stroke="${light ? "rgba(255,255,255,0.65)" : "rgba(255,255,255,0.13)"}" stroke-width="0.9" stroke-linecap="round"/>
           `).join("");
         return `
           <svg viewBox="0 0 120 140" class="minimal-pedal-svg" aria-hidden="true">
             <defs>
               <linearGradient id="${uid}wb" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0%" stop-color="#302b3d"/>
-                <stop offset="50%" stop-color="#171520"/>
-                <stop offset="100%" stop-color="#09080d"/>
+                <stop offset="0%" stop-color="${light ? "#ebe1f7" : "#302b3d"}"/>
+                <stop offset="50%" stop-color="${light ? "#d8c8eb" : "#171520"}"/>
+                <stop offset="100%" stop-color="${light ? "#c4b0dc" : "#09080d"}"/>
               </linearGradient>
               <linearGradient id="${uid}wt" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stop-color="#4c4266"/>
-                <stop offset="18%" stop-color="#251f33"/>
-                <stop offset="78%" stop-color="#14111c"/>
-                <stop offset="100%" stop-color="#0b0910"/>
+                <stop offset="0%" stop-color="${light ? "#fbf7ff" : "#4c4266"}"/>
+                <stop offset="18%" stop-color="${light ? "#efe6fa" : "#251f33"}"/>
+                <stop offset="78%" stop-color="${light ? "#dfd1f0" : "#14111c"}"/>
+                <stop offset="100%" stop-color="${light ? "#cfc0e4" : "#0b0910"}"/>
               </linearGradient>
               <linearGradient id="${uid}wr" x1="0" y1="0" x2="1" y2="0">
-                <stop offset="0%" stop-color="#1c1e24"/>
-                <stop offset="50%" stop-color="#2d303a"/>
-                <stop offset="100%" stop-color="#16181e"/>
+                <stop offset="0%" stop-color="${light ? "#e2d6c2" : "#1c1e24"}"/>
+                <stop offset="50%" stop-color="${light ? "#ede2cf" : "#2d303a"}"/>
+                <stop offset="100%" stop-color="${light ? "#d8cab3" : "#16181e"}"/>
               </linearGradient>
               <linearGradient id="${uid}wrim" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0%" stop-color="#d8b4fe" stop-opacity="0.85"/>
+                <stop offset="0%" stop-color="${light ? "#a855f7" : "#d8b4fe"}" stop-opacity="${light ? "0.65" : "0.85"}"/>
                 <stop offset="45%" stop-color="#7c3aed" stop-opacity="0.55"/>
-                <stop offset="100%" stop-color="#1e1b2e" stop-opacity="0.9"/>
+                <stop offset="100%" stop-color="${light ? "#9b87b8" : "#1e1b2e"}" stop-opacity="0.85"/>
               </linearGradient>
             </defs>
-            <!-- Lower heavy cast base (visible slightly wider at toe/heel + depth) -->
             <path d="M31 20 Q31 11 42 11 L78 11 Q89 11 89 20 L93 116 Q93 130 78 130 L42 130 Q27 130 27 116 Z"
-                  fill="url(#${uid}wb)" stroke="#4c1d95" stroke-opacity="0.55" stroke-width="1.3"/>
-            <!-- Subtle dark shadow under raised rocker plate -->
-            <ellipse cx="60" cy="${(119 + Number(toeLift) * 0.4).toFixed(1)}" rx="28" ry="6" fill="#000" opacity="0.55"/>
-            <!-- Recessed side audio jacks flush with base -->
-            <rect x="24.5" y="52" width="5.5" height="13" rx="1.8" fill="#64748b" stroke="#0f172a" stroke-width="0.9"/>
-            <rect x="90" y="52" width="5.5" height="13" rx="1.8" fill="#64748b" stroke="#0f172a" stroke-width="0.9"/>
-            <!-- Sculpted CryBaby rocker treadle (slightly tapered waist + elevated toe bevel) -->
+                  fill="url(#${uid}wb)" stroke="${light ? "#a78bfa" : "#4c1d95"}" stroke-opacity="0.55" stroke-width="1.3"/>
+            <ellipse cx="60" cy="${(119 + Number(toeLift) * 0.4).toFixed(1)}" rx="28" ry="6" fill="${light ? "#5c4a32" : "#000"}" opacity="${light ? "0.2" : "0.55"}"/>
+            <rect x="24.5" y="52" width="5.5" height="13" rx="1.8" fill="${light ? "#dfd3be" : "#64748b"}" stroke="${light ? "#9e8b70" : "#0f172a"}" stroke-width="0.9"/>
+            <rect x="90" y="52" width="5.5" height="13" rx="1.8" fill="${light ? "#dfd3be" : "#64748b"}" stroke="${light ? "#9e8b70" : "#0f172a"}" stroke-width="0.9"/>
             <path d="M37 8 L83 8 Q90 8 89 16 L86 58 L88 111 Q88 121 77 121 L43 121 Q32 121 32 111 L34 58 L31 16 Q30 8 37 8 Z"
                   fill="url(#${uid}wt)" stroke="url(#${uid}wrim)" stroke-width="1.6"/>
-            <!-- Front toe elevation lip (gives 3D wedge/ramp depth) -->
-            <path d="M35 12 Q60 15 85 12" fill="none" stroke="rgba(255,255,255,0.28)" stroke-width="1.4" stroke-linecap="round"/>
-            <!-- Rubber non-slip tread pad -->
+            <path d="M35 12 Q60 15 85 12" fill="none" stroke="${light ? "rgba(255,255,255,0.85)" : "rgba(255,255,255,0.28)"}" stroke-width="1.4" stroke-linecap="round"/>
             <path d="M39 29 L81 29 L79 60 L81 106 Q81 111 75 111 L45 111 Q39 111 39 106 L41 60 Z"
-                  fill="url(#${uid}wr)" stroke="#090a0f" stroke-width="1.2"/>
+                  fill="url(#${uid}wr)" stroke="${light ? "#c2b298" : "#090a0f"}" stroke-width="1.2"/>
             ${grooves}
-            <!-- Classic toe emblem badge -->
-            <rect x="42" y="15" width="36" height="10" rx="5" fill="#0d0b14" stroke="#a855f7" stroke-opacity="0.7" stroke-width="1"/>
-            <text x="60" y="22.4" text-anchor="middle" font-family="Space Mono, monospace" font-size="6.4" font-weight="700" fill="#e9d5ff" letter-spacing="0.8">WAH</text>
-            <!-- Heel model text -->
-            <text x="60" y="118.2" text-anchor="middle" font-family="Space Mono, monospace" font-size="5.5" font-weight="700" fill="#a855f7" opacity="0.88" letter-spacing="0.5">${plate.slice(0, 9)}</text>
-            <!-- Status LED tucked cleanly on upper shoulder -->
-            <circle cx="83" cy="20" r="2.9" fill="${ef.enabled ? "#c084fc" : "#1f1b2b"}" stroke="#e2e8f0" stroke-width="0.9"/>
-            ${ef.enabled ? `<circle cx="83" cy="20" r="6" fill="#a855f7" opacity="0.38"/>` : ""}
+            <rect x="42" y="15" width="36" height="10" rx="5" fill="${light ? "#fdfaf2" : "#0d0b14"}" stroke="#a855f7" stroke-opacity="0.7" stroke-width="1"/>
+            <text x="60" y="22.4" text-anchor="middle" font-family="Space Mono, monospace" font-size="6.4" font-weight="700" fill="${light ? "#6d28d9" : "#e9d5ff"}" letter-spacing="0.8">WAH</text>
+            <text x="60" y="118.2" text-anchor="middle" font-family="Space Mono, monospace" font-size="5.5" font-weight="700" fill="${light ? "#5b21b6" : "#a855f7"}" opacity="0.9" letter-spacing="0.5">${plate.slice(0, 9)}</text>
+            <circle cx="83" cy="20" r="2.9" fill="${ef.enabled ? "#a855f7" : (light ? "#d8cbb4" : "#1f1b2b")}" stroke="${light ? "#9b876a" : "#e2e8f0"}" stroke-width="0.9"/>
+            ${ef.enabled ? `<circle cx="83" cy="20" r="6" fill="#a855f7" opacity="0.34"/>` : ""}
           </svg>
         `;
       }
 
-      // VOL: Brushed-aluminum Ernie Ball VP Jr / Dunlop DVP expression pedal with black grip tape & 3D wedge bevel
+      // VOL: Brushed-aluminum Ernie Ball VP Jr / Dunlop DVP expression pedal
       const grips = [30, 36, 42, 48, 54, 60, 66, 72, 78, 84]
         .map((y) => `
-          <line x1="41" y1="${y}" x2="79" y2="${y}" stroke="#06070a" stroke-width="2" stroke-linecap="round" opacity="0.75"/>
-          <line x1="42" y1="${y - 1}" x2="78" y2="${y - 1}" stroke="rgba(255,255,255,0.11)" stroke-width="0.8" stroke-linecap="round"/>
+          <line x1="41" y1="${y}" x2="79" y2="${y}" stroke="${light ? "#b8a78c" : "#06070a"}" stroke-width="2" stroke-linecap="round" opacity="${light ? "0.85" : "0.75"}"/>
+          <line x1="42" y1="${y - 1}" x2="78" y2="${y - 1}" stroke="${light ? "rgba(255,255,255,0.65)" : "rgba(255,255,255,0.11)"}" stroke-width="0.8" stroke-linecap="round"/>
         `).join("");
       const fillH = Math.max(4, Math.round(pos * 54));
       return `
         <svg viewBox="0 0 120 140" class="minimal-pedal-svg" aria-hidden="true">
           <defs>
             <linearGradient id="${uid}vb" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stop-color="#475569"/>
-              <stop offset="55%" stop-color="#1e293b"/>
-              <stop offset="100%" stop-color="#090d14"/>
+              <stop offset="0%" stop-color="${light ? "#e8decb" : "#475569"}"/>
+              <stop offset="55%" stop-color="${light ? "#d5c7ae" : "#1e293b"}"/>
+              <stop offset="100%" stop-color="${light ? "#bfa989" : "#090d14"}"/>
             </linearGradient>
             <linearGradient id="${uid}val" x1="0" y1="0" x2="1" y2="1">
-              <stop offset="0%" stop-color="#e2e8f0"/>
-              <stop offset="28%" stop-color="#94a3b8"/>
-              <stop offset="62%" stop-color="#cbd5e1"/>
-              <stop offset="100%" stop-color="#475569"/>
+              <stop offset="0%" stop-color="${light ? "#fffdf9" : "#e2e8f0"}"/>
+              <stop offset="28%" stop-color="${light ? "#f1e8d6" : "#94a3b8"}"/>
+              <stop offset="62%" stop-color="${light ? "#faf4e8" : "#cbd5e1"}"/>
+              <stop offset="100%" stop-color="${light ? "#ddd0b8" : "#475569"}"/>
             </linearGradient>
             <linearGradient id="${uid}vpad" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stop-color="#1e222b"/>
-              <stop offset="100%" stop-color="#0b0d12"/>
+              <stop offset="0%" stop-color="${light ? "#e7dcc8" : "#1e222b"}"/>
+              <stop offset="100%" stop-color="${light ? "#d8cab2" : "#0b0d12"}"/>
             </linearGradient>
           </defs>
-          <!-- Lower brushed dark-steel chassis base -->
           <path d="M28 19 Q28 11 36 11 L84 11 Q92 11 92 19 L94 119 Q94 129 84 129 L36 129 Q26 129 26 119 Z"
-                fill="url(#${uid}vb)" stroke="#64748b" stroke-width="1.3"/>
-          <!-- Recessed side jacks flush with base -->
-          <rect x="23" y="42" width="5.5" height="12" rx="1.6" fill="#94a3b8" stroke="#0f172a" stroke-width="0.9"/>
-          <rect x="91.5" y="42" width="5.5" height="12" rx="1.6" fill="#94a3b8" stroke="#0f172a" stroke-width="0.9"/>
-          <!-- Drop shadow under tilted aluminum treadle -->
-          <rect x="33" y="18" width="54" height="106" rx="7" fill="#000" opacity="0.45"/>
-          <!-- Brushed aluminum rocker treadle (Ernie Ball style clean bevel) -->
+                fill="url(#${uid}vb)" stroke="${light ? "#b8a586" : "#64748b"}" stroke-width="1.3"/>
+          <rect x="23" y="42" width="5.5" height="12" rx="1.6" fill="${light ? "#e6dac6" : "#94a3b8"}" stroke="${light ? "#a39175" : "#0f172a"}" stroke-width="0.9"/>
+          <rect x="91.5" y="42" width="5.5" height="12" rx="1.6" fill="${light ? "#e6dac6" : "#94a3b8"}" stroke="${light ? "#a39175" : "#0f172a"}" stroke-width="0.9"/>
+          <rect x="33" y="18" width="54" height="106" rx="7" fill="${light ? "#5c4a32" : "#000"}" opacity="${light ? "0.18" : "0.45"}"/>
           <path d="M35 8 L85 8 Q90 8 90 14 L88 115 Q88 122 81 122 L39 122 Q32 122 32 115 L30 14 Q30 8 35 8 Z"
-                fill="url(#${uid}val)" stroke="#f8fafc" stroke-opacity="0.7" stroke-width="1.3"/>
-          <!-- Beveled top edge highlight (wedge ramp cue) -->
-          <line x1="34" y1="12" x2="86" y2="12" stroke="#ffffff" stroke-opacity="0.75" stroke-width="1.4" stroke-linecap="round"/>
-          <!-- Subtle heel divider groove -->
-          <line x1="37" y1="97" x2="83" y2="97" stroke="#0f172a" stroke-opacity="0.2" stroke-width="1"/>
-          <!-- Black grip-tape traction pad -->
-          <rect x="37" y="21" width="46" height="71" rx="5" fill="url(#${uid}vpad)" stroke="#334155" stroke-width="1.1"/>
+                fill="url(#${uid}val)" stroke="${light ? "#c9b89c" : "#f8fafc"}" stroke-opacity="${light ? "0.9" : "0.7"}" stroke-width="1.3"/>
+          <line x1="34" y1="12" x2="86" y2="12" stroke="#ffffff" stroke-opacity="0.85" stroke-width="1.4" stroke-linecap="round"/>
+          <line x1="37" y1="97" x2="83" y2="97" stroke="${light ? "rgba(74,56,34,0.22)" : "rgba(15,23,42,0.2)"}" stroke-width="1"/>
+          <rect x="37" y="21" width="46" height="71" rx="5" fill="url(#${uid}vpad)" stroke="${light ? "#bfb096" : "#334155"}" stroke-width="1.1"/>
           ${grips}
-          <!-- Subtle vertical level bar on left edge of grip pad -->
-          <rect x="39" y="29" width="2.4" height="54" rx="1.2" fill="#0f172a"/>
-          <rect x="39" y="${83 - fillH}" width="2.4" height="${fillH}" rx="1.2" fill="${ef.enabled ? "#22c55e" : "#475569"}"/>
-          <!-- Engraved heel plate -->
-          <text x="60" y="109" text-anchor="middle" font-family="Space Mono, monospace" font-size="8.2" font-weight="700" fill="#0f172a" letter-spacing="1.4">VOL</text>
-          <text x="60" y="117.5" text-anchor="middle" font-family="Space Mono, monospace" font-size="5.2" font-weight="700" fill="#334155" letter-spacing="0.4">EXPRESSION</text>
-          <!-- Discreet status LED on upper chassis -->
-          <circle cx="84" cy="16" r="3" fill="${ef.enabled ? "#22c55e" : "#334155"}" stroke="#0f172a" stroke-width="0.9"/>
-          ${ef.enabled ? `<circle cx="84" cy="16" r="6" fill="#22c55e" opacity="0.32"/>` : ""}
+          <rect x="39" y="29" width="2.4" height="54" rx="1.2" fill="${light ? "#c4b498" : "#0f172a"}"/>
+          <rect x="39" y="${83 - fillH}" width="2.4" height="${fillH}" rx="1.2" fill="${ef.enabled ? "#16a34a" : "#94a3b8"}"/>
+          <text x="60" y="109" text-anchor="middle" font-family="Space Mono, monospace" font-size="8.2" font-weight="700" fill="${light ? "#261d14" : "#0f172a"}" letter-spacing="1.4">VOL</text>
+          <text x="60" y="117.5" text-anchor="middle" font-family="Space Mono, monospace" font-size="5.2" font-weight="700" fill="${light ? "#6b5d47" : "#334155"}" letter-spacing="0.4">EXPRESSION</text>
+          <circle cx="84" cy="16" r="3" fill="${ef.enabled ? "#16a34a" : (light ? "#d8cbb4" : "#334155")}" stroke="${light ? "#9b876a" : "#0f172a"}" stroke-width="0.9"/>
+          ${ef.enabled ? `<circle cx="84" cy="16" r="6" fill="#22c55e" opacity="0.3"/>` : ""}
         </svg>
       `;
     }
 
     // Model-unique 3D Realistic Stompbox / EQ / Mod / Delay / Reverb / Pre / NR
     const sp = resolveCatalogStompSpec(ef, false);
-    return renderRealisticStompSvg(ef, uid, sp);
+    return renderRealisticStompSvg(ef, uid, sp, light);
   }
 
-  function renderRealisticStompSvg(ef, uid, sp) {
+  function renderRealisticStompSvg(ef, uid, sp, light = false) {
     const on = !!ef.enabled;
+    const fin = light ? lightModeFinish(sp.top, sp.bot, "#ebe3d4", "#cec2ad") : { top: sp.top, bot: sp.bot, isLightBody: false };
+    const bodyTop = fin.top;
+    const bodyBot = fin.bot;
+    const isLightCh = light && fin.isLightBody;
+    const bodyStroke = light ? (isLightCh ? mixHex(sp.accent, "#a89578", 0.42) : "rgba(255,255,255,0.45)") : "rgba(255,255,255,0.28)";
     const draw3dKnob = (k) => {
       const val = normParam(ef, k.p, 0.5);
       const deg = -135 + val * 270;
       const rad = ((deg - 90) * Math.PI) / 180;
       const x2 = k.x + (k.r - 1.5) * Math.cos(rad);
       const y2 = k.y + (k.r - 1.5) * Math.sin(rad);
-      const kf = sp.knobCol || "#14161d";
-      const ptr = sp.ptrCol || "#f8fafc";
+      const kf = light ? (isLightCh ? "#2b2118" : (sp.knobCol || "#1e1a16")) : (sp.knobCol || "#14161d");
+      const kStroke = light ? "rgba(255,252,245,0.58)" : "rgba(255,255,255,0.34)";
+      const ptr = light ? (isLightCh ? "#fffdf7" : (sp.ptrCol || "#ffffff")) : (sp.ptrCol || "#f8fafc");
+      const kShad = light ? "rgba(40,28,14,0.28)" : "rgba(0,0,0,0.48)";
       return `
-        <circle cx="${k.x}" cy="${k.y + 1.2}" r="${k.r + 1.1}" fill="rgba(0,0,0,0.48)"/>
-        <circle cx="${k.x}" cy="${k.y}" r="${k.r}" fill="${kf}" stroke="rgba(255,255,255,0.34)" stroke-width="1.15"/>
+        <circle cx="${k.x}" cy="${k.y + 1.2}" r="${k.r + 1.1}" fill="${kShad}"/>
+        <circle cx="${k.x}" cy="${k.y}" r="${k.r}" fill="${kf}" stroke="${kStroke}" stroke-width="1.15"/>
         <line x1="${k.x}" y1="${k.y}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="${ptr}" stroke-width="1.7" stroke-linecap="round"/>
       `;
     };
     const draw3dToggle = (t) => `
-      <circle cx="${t.x}" cy="${t.y}" r="3.4" fill="#94a3b8" stroke="#1e293b" stroke-width="1"/>
-      <line x1="${t.x}" y1="${t.y}" x2="${t.x}" y2="${on ? t.y - 4.4 : t.y + 4.4}" stroke="#f8fafc" stroke-width="2" stroke-linecap="round"/>
+      <circle cx="${t.x}" cy="${t.y}" r="3.4" fill="${light ? "#e8decb" : "#94a3b8"}" stroke="${light ? "#6e5c42" : "#1e293b"}" stroke-width="1"/>
+      <line x1="${t.x}" y1="${t.y}" x2="${t.x}" y2="${on ? t.y - 4.4 : t.y + 4.4}" stroke="${light ? "#2b2118" : "#f8fafc"}" stroke-width="2" stroke-linecap="round"/>
     `;
     const draw3dFoot = () => {
       if (sp.foot === "boss") {
         return `
-          <rect x="23" y="88" width="74" height="34" rx="6" fill="#12141a" stroke="rgba(255,255,255,0.22)" stroke-width="1.3"/>
-          <line x1="29" y1="95" x2="91" y2="95" stroke="#334155" stroke-width="1.4"/>
-          <line x1="29" y1="101" x2="91" y2="101" stroke="#334155" stroke-width="1.2"/>
-          <circle cx="60" cy="116" r="3" fill="#cbd5e1" stroke="#475569" stroke-width="1"/>
+          <rect x="23" y="88" width="74" height="34" rx="6" fill="${light ? (isLightCh ? "#d5c8b2" : "#272320") : "#12141a"}" stroke="${light ? (isLightCh ? "rgba(92,70,42,0.38)" : "rgba(255,255,255,0.3)") : "rgba(255,255,255,0.22)"}" stroke-width="1.3"/>
+          <line x1="29" y1="95" x2="91" y2="95" stroke="${light ? (isLightCh ? "#a8967a" : "#4a433d") : "#334155"}" stroke-width="1.4"/>
+          <line x1="29" y1="101" x2="91" y2="101" stroke="${light ? (isLightCh ? "#a8967a" : "#4a433d") : "#334155"}" stroke-width="1.2"/>
+          <circle cx="60" cy="116" r="3" fill="${light ? "#fffdf7" : "#cbd5e1"}" stroke="${light ? "#7a684e" : "#475569"}" stroke-width="1"/>
         `;
       }
       if (sp.foot === "ts") {
         return `
-          <rect x="33" y="92" width="54" height="28" rx="4" fill="#101318" stroke="rgba(255,255,255,0.24)" stroke-width="1.2"/>
-          <line x1="39" y1="101" x2="81" y2="101" stroke="#334155" stroke-width="1.4"/>
-          <line x1="39" y1="109" x2="81" y2="109" stroke="#334155" stroke-width="1.4"/>
+          <rect x="33" y="92" width="54" height="28" rx="4" fill="${light ? (isLightCh ? "#d5c8b2" : "#272320") : "#101318"}" stroke="${light ? "rgba(255,255,255,0.32)" : "rgba(255,255,255,0.24)"}" stroke-width="1.2"/>
+          <line x1="39" y1="101" x2="81" y2="101" stroke="${light ? (isLightCh ? "#a8967a" : "#4a433d") : "#334155"}" stroke-width="1.4"/>
+          <line x1="39" y1="109" x2="81" y2="109" stroke="${light ? (isLightCh ? "#a8967a" : "#4a433d") : "#334155"}" stroke-width="1.4"/>
         `;
       }
       if (sp.foot === "dual") {
         return `
-          <circle cx="38" cy="106" r="9.5" fill="#475569" stroke="#cbd5e1" stroke-width="1.2"/><circle cx="38" cy="106" r="6" fill="url(#${uid}sw)"/><circle cx="38" cy="106" r="2.6" fill="#fff"/>
-          <circle cx="82" cy="106" r="9.5" fill="#475569" stroke="#cbd5e1" stroke-width="1.2"/><circle cx="82" cy="106" r="6" fill="url(#${uid}sw)"/><circle cx="82" cy="106" r="2.6" fill="#fff"/>
+          <circle cx="38" cy="106" r="9.5" fill="${light ? "#9a8a74" : "#475569"}" stroke="${light ? "#fffdf8" : "#cbd5e1"}" stroke-width="1.2"/><circle cx="38" cy="106" r="6" fill="url(#${uid}sw)"/><circle cx="38" cy="106" r="2.6" fill="#fff"/>
+          <circle cx="82" cy="106" r="9.5" fill="${light ? "#9a8a74" : "#475569"}" stroke="${light ? "#fffdf8" : "#cbd5e1"}" stroke-width="1.2"/><circle cx="82" cy="106" r="6" fill="url(#${uid}sw)"/><circle cx="82" cy="106" r="2.6" fill="#fff"/>
         `;
       }
       return `
-        <circle cx="60" cy="104" r="12" fill="#475569" stroke="#cbd5e1" stroke-width="1.4"/>
+        <circle cx="60" cy="104" r="12" fill="${light ? "#9a8a74" : "#475569"}" stroke="${light ? "#fffdf8" : "#cbd5e1"}" stroke-width="1.4"/>
         <circle cx="60" cy="104" r="8.6" fill="url(#${uid}sw)"/>
-        <circle cx="60" cy="104" r="4" fill="#e2e8f0"/>
+        <circle cx="60" cy="104" r="4" fill="${light ? "#fffdf8" : "#e2e8f0"}"/>
       `;
     };
     const fadersSvg = sp.faders
-      ? `<rect x="23" y="29" width="74" height="50" rx="5" fill="#0b0d12" stroke="rgba(255,255,255,0.16)" stroke-width="1"/>` +
+      ? `<rect x="23" y="29" width="74" height="50" rx="5" fill="${light ? "#efe6d6" : "#0b0d12"}" stroke="${light ? "rgba(92,70,42,0.34)" : "rgba(255,255,255,0.16)"}" stroke-width="1"/>` +
         Array.from({ length: sp.faders }, (_, i) => {
           const x = 30 + i * (60 / (sp.faders - 1));
           const v = normParam(ef, i, 0.5);
           const y = 72 - v * 34;
-          return `<line x1="${x.toFixed(1)}" y1="35" x2="${x.toFixed(1)}" y2="73" stroke="#334155" stroke-width="2" stroke-linecap="round"/><rect x="${(x - 3.2).toFixed(1)}" y="${(y - 2.6).toFixed(1)}" width="6.4" height="5.2" rx="1.4" fill="${on ? sp.accent : "#64748b"}" stroke="#000" stroke-width="0.7"/>`;
+          return `<line x1="${x.toFixed(1)}" y1="35" x2="${x.toFixed(1)}" y2="73" stroke="${light ? "#a89578" : "#334155"}" stroke-width="2" stroke-linecap="round"/><rect x="${(x - 3.2).toFixed(1)}" y="${(y - 2.6).toFixed(1)}" width="6.4" height="5.2" rx="1.4" fill="${on ? sp.accent : "#8c7d66"}" stroke="${light ? "#3b2e21" : "#000"}" stroke-width="0.7"/>`;
         }).join("")
       : "";
     const cornerBadge = sp.cornerTag
-      ? `<rect x="74" y="13" width="26" height="11" rx="3" fill="#5b3df5" stroke="#c4b5fd" stroke-width="0.8"/><text x="87" y="20.6" text-anchor="middle" font-family="Space Mono, monospace" font-size="6" font-weight="900" fill="#ffffff">${sp.cornerTag}</text>`
+      ? `<rect x="74" y="13" width="26" height="11" rx="3" fill="#6d28d9" stroke="#ddd6fe" stroke-width="0.8"/><text x="87" y="20.6" text-anchor="middle" font-family="Space Mono, monospace" font-size="6" font-weight="900" fill="#ffffff">${sp.cornerTag}</text>`
       : "";
 
     return `
       <svg viewBox="0 0 120 140" class="minimal-pedal-svg" aria-hidden="true">
         <defs>
           <linearGradient id="${uid}b" x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stop-color="${sp.top}"/>
-            <stop offset="100%" stop-color="${sp.bot}"/>
+            <stop offset="0%" stop-color="${bodyTop}"/>
+            <stop offset="100%" stop-color="${bodyBot}"/>
           </linearGradient>
           <radialGradient id="${uid}sw" cx="40%" cy="35%" r="60%">
-            <stop offset="0%" stop-color="#f8fafc"/><stop offset="60%" stop-color="#94a3b8"/><stop offset="100%" stop-color="#334155"/>
+            <stop offset="0%" stop-color="#ffffff"/><stop offset="60%" stop-color="${light ? "#d8cbb5" : "#94a3b8"}"/><stop offset="100%" stop-color="${light ? "#8c7a60" : "#334155"}"/>
           </radialGradient>
         </defs>
-        <rect x="11" y="48" width="7" height="18" rx="2" fill="#64748b"/>
-        <rect x="102" y="48" width="7" height="18" rx="2" fill="#64748b"/>
-        <rect x="17" y="10" width="86" height="118" rx="14" fill="url(#${uid}b)" stroke="rgba(255,255,255,0.28)" stroke-width="1.6"/>
-        <rect x="21" y="14" width="78" height="110" rx="11" fill="none" stroke="rgba(0,0,0,0.42)" stroke-width="1.2"/>
-        <circle cx="26" cy="20" r="1.9" fill="#cbd5e1" opacity="0.65"/><circle cx="94" cy="20" r="1.9" fill="#cbd5e1" opacity="0.65"/>
-        <circle cx="26" cy="118" r="1.9" fill="#cbd5e1" opacity="0.65"/><circle cx="94" cy="118" r="1.9" fill="#cbd5e1" opacity="0.65"/>
+        <rect x="11" y="48" width="7" height="18" rx="2" fill="${light ? "#d8cbb5" : "#64748b"}" stroke="${light ? "#9b876a" : "none"}" stroke-width="0.8"/>
+        <rect x="102" y="48" width="7" height="18" rx="2" fill="${light ? "#d8cbb5" : "#64748b"}" stroke="${light ? "#9b876a" : "none"}" stroke-width="0.8"/>
+        <rect x="17" y="10" width="86" height="118" rx="14" fill="url(#${uid}b)" stroke="${bodyStroke}" stroke-width="1.6"/>
+        <rect x="21" y="14" width="78" height="110" rx="11" fill="none" stroke="${light ? "rgba(64,46,24,0.22)" : "rgba(0,0,0,0.42)"}" stroke-width="1.2"/>
+        <circle cx="26" cy="20" r="1.9" fill="${light ? (isLightCh ? "#9b886c" : "#ffffff") : "#cbd5e1"}" opacity="0.72"/><circle cx="94" cy="20" r="1.9" fill="${light ? (isLightCh ? "#9b886c" : "#ffffff") : "#cbd5e1"}" opacity="0.72"/>
+        <circle cx="26" cy="118" r="1.9" fill="${light ? (isLightCh ? "#9b886c" : "#ffffff") : "#cbd5e1"}" opacity="0.72"/><circle cx="94" cy="118" r="1.9" fill="${light ? (isLightCh ? "#9b886c" : "#ffffff") : "#cbd5e1"}" opacity="0.72"/>
         ${sp.oled
-          ? `<rect x="33" y="16" width="54" height="13" rx="3" fill="#06080d" stroke="${sp.accent}" stroke-width="1"/><text x="60" y="25" text-anchor="middle" font-family="Space Mono, monospace" font-size="6.4" font-weight="800" fill="${on ? sp.accent : "#64748b"}">${sp.badge}</text>`
-          : `<circle cx="60" cy="20" r="3.8" fill="${on ? (sp.ledCol || "#ef4444") : "#1f2937"}" stroke="#e2e8f0" stroke-width="1.1"/>${on ? `<circle cx="60" cy="20" r="7.5" fill="${sp.ledCol || "#ef4444"}" opacity="0.34"/>` : ""}`}
+          ? `<rect x="33" y="16" width="54" height="13" rx="3" fill="${light ? "#261e18" : "#06080d"}" stroke="${sp.accent}" stroke-width="1"/><text x="60" y="25" text-anchor="middle" font-family="Space Mono, monospace" font-size="6.4" font-weight="800" fill="${on ? sp.accent : "#94a3b8"}">${sp.badge}</text>`
+          : `<circle cx="60" cy="20" r="3.8" fill="${on ? (sp.ledCol || "#ef4444") : (light ? "#d8cbb4" : "#1f2937")}" stroke="${light ? "#ffffff" : "#e2e8f0"}" stroke-width="1.1"/>${on ? `<circle cx="60" cy="20" r="7.5" fill="${sp.ledCol || "#ef4444"}" opacity="0.34"/>` : ""}`}
         ${cornerBadge}
         ${fadersSvg}
         ${(sp.knobs || []).map(draw3dKnob).join("")}
         ${(sp.toggles || []).map(draw3dToggle).join("")}
-        ${sp.faders ? "" : `<rect x="24" y="69" width="72" height="15" rx="4" fill="rgba(0,0,0,0.52)" stroke="rgba(255,255,255,0.22)"/><text x="60" y="79" text-anchor="middle" font-family="Space Mono, monospace" font-size="6.4" font-weight="800" fill="#ffffff" letter-spacing="0.4">${sp.badge}</text>`}
+        ${sp.faders ? "" : `<rect x="24" y="69" width="72" height="15" rx="4" fill="${light ? (isLightCh ? "#2b2118" : "rgba(20,16,12,0.58)") : "rgba(0,0,0,0.52)"}" stroke="${light ? (isLightCh ? sp.accent : "rgba(255,255,255,0.34)") : "rgba(255,255,255,0.22)"}"/><text x="60" y="79" text-anchor="middle" font-family="Space Mono, monospace" font-size="6.4" font-weight="800" fill="#ffffff" letter-spacing="0.4">${sp.badge}</text>`}
         ${draw3dFoot()}
       </svg>
     `;
@@ -1240,35 +1336,29 @@ window.PedalArt = (() => {
   }
 
   /* ---- NEW STYLE 1: VALETON GP-200 HARDWARE LCD BLOCKS (100% Authentic Stock Colors & Shapes) ---- */
-  function renderGp200Hardware(ef) {
+  function renderGp200Hardware(ef, light = false) {
     const fam = ef.familyName || "DST";
     const on = !!ef.enabled;
-    const uid = `gp2_${fam}_${ef.module ?? 0}_${ef.family ?? 0}_${ef.ordinal ?? 0}`;
-    const dim = on ? 1 : 0.42;
+    const uid = `gp2_${light ? "l_" : ""}${fam}_${ef.module ?? 0}_${ef.family ?? 0}_${ef.ordinal ?? 0}`;
+    const dim = on ? 1 : (light ? 0.72 : 0.42);
 
     if (fam === "AMP") {
       return `<svg viewBox="0 0 120 140" class="minimal-pedal-svg" aria-hidden="true">
         <defs>
-          <linearGradient id="${uid}ab" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#3c4048"/><stop offset="100%" stop-color="#111317"/></linearGradient>
-          <linearGradient id="${uid}ap" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${on ? "#c4a775" : "#5e564a"}"/><stop offset="100%" stop-color="${on ? "#8a6d3f" : "#3a352e"}"/></linearGradient>
+          <linearGradient id="${uid}ab" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${light ? "#f8f0e1" : "#3c4048"}"/><stop offset="100%" stop-color="${light ? "#d9c8aa" : "#111317"}"/></linearGradient>
+          <linearGradient id="${uid}ap" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${on ? (light ? "#ebd098" : "#c4a775") : (light ? "#e2d6c2" : "#5e564a")}"/><stop offset="100%" stop-color="${on ? (light ? "#c8a35d" : "#8a6d3f") : (light ? "#cbbca2" : "#3a352e")}"/></linearGradient>
         </defs>
         <g opacity="${dim}">
-          <!-- Top carry handle -->
-          <path d="M36 33 Q60 22 84 33" fill="none" stroke="#454a54" stroke-width="4" stroke-linecap="round"/>
-          <!-- Black rounded amp head cabinet -->
-          <rect x="6" y="33" width="108" height="76" rx="11" fill="url(#${uid}ab)" stroke="#23262d" stroke-width="2"/>
-          <!-- Dark woven front grille -->
-          <rect x="13" y="40" width="94" height="36" rx="5" fill="#181a1f" stroke="#525866" stroke-width="1.4"/>
-          <text x="60" y="66" text-anchor="middle" font-family="Space Grotesk, sans-serif" font-size="25" font-weight="900" fill="#ffffff" letter-spacing="1.2">AMP</text>
-          <!-- Warm gold/brass bottom control panel -->
-          <rect x="13" y="79" width="94" height="23" rx="4" fill="url(#${uid}ap)" stroke="#3e3322" stroke-width="1.2"/>
-          <!-- Glowing RED vertical toggle power switch -->
-          <rect x="20" y="83" width="10" height="15" rx="3" fill="#181113" stroke="#3a2a2a" stroke-width="1"/>
-          <rect x="22.5" y="85.5" width="5" height="10" rx="1.5" fill="${on ? "#ff2438" : "#5a2228"}"/>
-          <!-- 3 classic gold-cream amp knobs -->
-          <circle cx="48" cy="90.5" r="5.5" fill="#d6c5a3" stroke="#4f412c" stroke-width="1.4"/>
-          <circle cx="70" cy="90.5" r="5.5" fill="#d6c5a3" stroke="#4f412c" stroke-width="1.4"/>
-          <circle cx="92" cy="90.5" r="5.5" fill="#d6c5a3" stroke="#4f412c" stroke-width="1.4"/>
+          <path d="M36 33 Q60 22 84 33" fill="none" stroke="${light ? "#9b876a" : "#454a54"}" stroke-width="4" stroke-linecap="round"/>
+          <rect x="6" y="33" width="108" height="76" rx="11" fill="url(#${uid}ab)" stroke="${light ? "#b9a688" : "#23262d"}" stroke-width="2"/>
+          <rect x="13" y="40" width="94" height="36" rx="5" fill="${light ? "#ece0ca" : "#181a1f"}" stroke="${light ? "#c4b294" : "#525866"}" stroke-width="1.4"/>
+          <text x="60" y="66" text-anchor="middle" font-family="Space Grotesk, sans-serif" font-size="25" font-weight="900" fill="${light ? "#2a2016" : "#ffffff"}" letter-spacing="1.2">AMP</text>
+          <rect x="13" y="79" width="94" height="23" rx="4" fill="url(#${uid}ap)" stroke="${light ? "#a8926d" : "#3e3322"}" stroke-width="1.2"/>
+          <rect x="20" y="83" width="10" height="15" rx="3" fill="${light ? "#f6ecda" : "#181113"}" stroke="${light ? "#9b8563" : "#3a2a2a"}" stroke-width="1"/>
+          <rect x="22.5" y="85.5" width="5" height="10" rx="1.5" fill="${on ? "#dc2626" : (light ? "#cbbba0" : "#5a2228")}"/>
+          <circle cx="48" cy="90.5" r="5.5" fill="${light ? "#fffdf7" : "#d6c5a3"}" stroke="${light ? "#7a6648" : "#4f412c"}" stroke-width="1.4"/>
+          <circle cx="70" cy="90.5" r="5.5" fill="${light ? "#fffdf7" : "#d6c5a3"}" stroke="${light ? "#7a6648" : "#4f412c"}" stroke-width="1.4"/>
+          <circle cx="92" cy="90.5" r="5.5" fill="${light ? "#fffdf7" : "#d6c5a3"}" stroke="${light ? "#7a6648" : "#4f412c"}" stroke-width="1.4"/>
           <line x1="48" y1="90.5" x2="48" y2="86" stroke="#3b3020" stroke-width="1.5" stroke-linecap="round"/>
           <line x1="70" y1="90.5" x2="73" y2="87" stroke="#3b3020" stroke-width="1.5" stroke-linecap="round"/>
           <line x1="92" y1="90.5" x2="90" y2="86" stroke="#3b3020" stroke-width="1.5" stroke-linecap="round"/>
@@ -1279,19 +1369,15 @@ window.PedalArt = (() => {
     if (fam === "CAB") {
       return `<svg viewBox="0 0 120 140" class="minimal-pedal-svg" aria-hidden="true">
         <g opacity="${dim}">
-          <!-- Top carry handle -->
-          <path d="M36 22 Q60 12 84 22" fill="none" stroke="#454a54" stroke-width="4" stroke-linecap="round"/>
-          <!-- Square black cabinet body -->
-          <rect x="11" y="22" width="98" height="96" rx="8" fill="#17191e" stroke="#353942" stroke-width="2"/>
-          <!-- 4 chunky iconic white/chrome corner protectors -->
-          <path d="M11 38 V22 H27 L21 29 H18 V32 Z" fill="#f1f5f9"/>
-          <path d="M109 38 V22 H93 L99 29 H102 V32 Z" fill="#f1f5f9"/>
-          <path d="M11 102 V118 H27 L21 111 H18 V108 Z" fill="#f1f5f9"/>
-          <path d="M109 102 V118 H93 L99 111 H102 V108 Z" fill="#f1f5f9"/>
-          <!-- Silver inner piping & dark woven speaker cloth -->
-          <rect x="20" y="31" width="80" height="78" rx="6" fill="#23252a" stroke="#9ca3af" stroke-width="2.2"/>
-          <rect x="24" y="35" width="72" height="70" rx="4" fill="#1d1f24"/>
-          <text x="60" y="79" text-anchor="middle" font-family="Space Grotesk, sans-serif" font-size="25" font-weight="900" fill="#f8fafc" letter-spacing="1">CAB</text>
+          <path d="M36 22 Q60 12 84 22" fill="none" stroke="${light ? "#9b876a" : "#454a54"}" stroke-width="4" stroke-linecap="round"/>
+          <rect x="11" y="22" width="98" height="96" rx="8" fill="${light ? "#f5ebd8" : "#17191e"}" stroke="${light ? "#bfa989" : "#353942"}" stroke-width="2"/>
+          <path d="M11 38 V22 H27 L21 29 H18 V32 Z" fill="${light ? "#fffdf8" : "#f1f5f9"}"/>
+          <path d="M109 38 V22 H93 L99 29 H102 V32 Z" fill="${light ? "#fffdf8" : "#f1f5f9"}"/>
+          <path d="M11 102 V118 H27 L21 111 H18 V108 Z" fill="${light ? "#fffdf8" : "#f1f5f9"}"/>
+          <path d="M109 102 V118 H93 L99 111 H102 V108 Z" fill="${light ? "#fffdf8" : "#f1f5f9"}"/>
+          <rect x="20" y="31" width="80" height="78" rx="6" fill="${light ? "#e8dcc6" : "#23252a"}" stroke="${light ? "#b8a586" : "#9ca3af"}" stroke-width="2.2"/>
+          <rect x="24" y="35" width="72" height="70" rx="4" fill="${light ? "#dfd1b8" : "#1d1f24"}"/>
+          <text x="60" y="79" text-anchor="middle" font-family="Space Grotesk, sans-serif" font-size="25" font-weight="900" fill="${light ? "#2a2016" : "#f8fafc"}" letter-spacing="1">CAB</text>
         </g>
       </svg>`;
     }
@@ -1299,34 +1385,40 @@ window.PedalArt = (() => {
     if (fam === "WAH" || fam === "VOL") {
       const isWah = fam === "WAH";
       const letters = isWah ? ["W", "A", "H"] : ["V", "O", "L"];
-      const topC = on ? (isWah ? "#ffcf38" : "#5e3bff") : (isWah ? "#6b5418" : "#271b66");
-      const botC = on ? (isWah ? "#c97d06" : "#2b12b8") : (isWah ? "#3d2c09" : "#150b47");
-      const rimC = on ? (isWah ? "#ffe680" : "#8b72ff") : "#475569";
+      const topC = light
+        ? (on ? (isWah ? "#fde68a" : "#c7d2fe") : "#f2e8d7")
+        : (on ? (isWah ? "#ffcf38" : "#5e3bff") : (isWah ? "#6b5418" : "#271b66"));
+      const botC = light
+        ? (on ? (isWah ? "#f59e0b" : "#818cf8") : "#dfd2bc")
+        : (on ? (isWah ? "#c97d06" : "#2b12b8") : (isWah ? "#3d2c09" : "#150b47"));
+      const rimC = light
+        ? (on ? (isWah ? "#d97706" : "#6366f1") : "#c5b496")
+        : (on ? (isWah ? "#ffe680" : "#8b72ff") : "#475569");
+      const treadFill = light ? "#ebe0cc" : "#12141a";
+      const ribCol = light ? "#c7b699" : "#2c313d";
+      const txtCol = light ? "#261d14" : "#ffffff";
       return `<svg viewBox="0 0 120 140" class="minimal-pedal-svg" aria-hidden="true">
         <defs>
           <linearGradient id="${uid}rk" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${topC}"/><stop offset="100%" stop-color="${botC}"/></linearGradient>
         </defs>
         <g opacity="${dim}">
-          <!-- Chrome side jacks -->
-          <rect x="24" y="62" width="7" height="16" rx="2" fill="#cbd5e1" stroke="#334155" stroke-width="1"/>
-          <rect x="89" y="62" width="7" height="16" rx="2" fill="#cbd5e1" stroke="#334155" stroke-width="1"/>
-          <!-- Authentic GP-200 tapered trapezoid rocker silhouette -->
+          <rect x="24" y="62" width="7" height="16" rx="2" fill="${light ? "#e8decb" : "#cbd5e1"}" stroke="${light ? "#a8967a" : "#334155"}" stroke-width="1"/>
+          <rect x="89" y="62" width="7" height="16" rx="2" fill="${light ? "#e8decb" : "#cbd5e1"}" stroke="${light ? "#a8967a" : "#334155"}" stroke-width="1"/>
           <path d="M27 12 Q27 8 33 8 H87 Q93 8 93 12 L84 126 Q83 132 77 132 H43 Q37 132 36 126 Z" fill="url(#${uid}rk)" stroke="${rimC}" stroke-width="2"/>
-          <!-- Dark ribbed rubber treadle pad -->
-          <path d="M35 17 H85 L78 121 H42 Z" fill="#12141a" stroke="rgba(0,0,0,0.5)" stroke-width="1.4"/>
-          <line x1="40" y1="26" x2="80" y2="26" stroke="#2c313d" stroke-width="2"/>
-          <line x1="41" y1="36" x2="79" y2="36" stroke="#2c313d" stroke-width="2"/>
-          <line x1="42" y1="46" x2="78" y2="46" stroke="#2c313d" stroke-width="2"/>
-          <line x1="42" y1="56" x2="78" y2="56" stroke="#2c313d" stroke-width="2"/>
-          <line x1="43" y1="66" x2="77" y2="66" stroke="#2c313d" stroke-width="2"/>
-          <line x1="43" y1="76" x2="77" y2="76" stroke="#2c313d" stroke-width="2"/>
-          <line x1="44" y1="86" x2="76" y2="86" stroke="#2c313d" stroke-width="2"/>
-          <line x1="44" y1="96" x2="76" y2="96" stroke="#2c313d" stroke-width="2"/>
-          <line x1="45" y1="106" x2="75" y2="106" stroke="#2c313d" stroke-width="2"/>
-          <line x1="45" y1="115" x2="75" y2="115" stroke="#2c313d" stroke-width="2"/>
-          <text x="60" y="48" text-anchor="middle" font-family="Space Grotesk, sans-serif" font-size="25" font-weight="900" fill="#ffffff">${letters[0]}</text>
-          <text x="60" y="79" text-anchor="middle" font-family="Space Grotesk, sans-serif" font-size="25" font-weight="900" fill="#ffffff">${letters[1]}</text>
-          <text x="60" y="110" text-anchor="middle" font-family="Space Grotesk, sans-serif" font-size="25" font-weight="900" fill="#ffffff">${letters[2]}</text>
+          <path d="M35 17 H85 L78 121 H42 Z" fill="${treadFill}" stroke="${light ? "rgba(110,88,58,0.34)" : "rgba(0,0,0,0.5)"}" stroke-width="1.4"/>
+          <line x1="40" y1="26" x2="80" y2="26" stroke="${ribCol}" stroke-width="2"/>
+          <line x1="41" y1="36" x2="79" y2="36" stroke="${ribCol}" stroke-width="2"/>
+          <line x1="42" y1="46" x2="78" y2="46" stroke="${ribCol}" stroke-width="2"/>
+          <line x1="42" y1="56" x2="78" y2="56" stroke="${ribCol}" stroke-width="2"/>
+          <line x1="43" y1="66" x2="77" y2="66" stroke="${ribCol}" stroke-width="2"/>
+          <line x1="43" y1="76" x2="77" y2="76" stroke="${ribCol}" stroke-width="2"/>
+          <line x1="44" y1="86" x2="76" y2="86" stroke="${ribCol}" stroke-width="2"/>
+          <line x1="44" y1="96" x2="76" y2="96" stroke="${ribCol}" stroke-width="2"/>
+          <line x1="45" y1="106" x2="75" y2="106" stroke="${ribCol}" stroke-width="2"/>
+          <line x1="45" y1="115" x2="75" y2="115" stroke="${ribCol}" stroke-width="2"/>
+          <text x="60" y="48" text-anchor="middle" font-family="Space Grotesk, sans-serif" font-size="25" font-weight="900" fill="${txtCol}">${letters[0]}</text>
+          <text x="60" y="79" text-anchor="middle" font-family="Space Grotesk, sans-serif" font-size="25" font-weight="900" fill="${txtCol}">${letters[1]}</text>
+          <text x="60" y="110" text-anchor="middle" font-family="Space Grotesk, sans-serif" font-size="25" font-weight="900" fill="${txtCol}">${letters[2]}</text>
         </g>
       </svg>`;
     }
@@ -1334,53 +1426,61 @@ window.PedalArt = (() => {
     if (fam === "NAM") {
       return `<svg viewBox="0 0 120 140" class="minimal-pedal-svg" aria-hidden="true">
         <defs>
-          <linearGradient id="${uid}nh" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="${on ? "#5b3df5" : "#2f2454"}"/><stop offset="100%" stop-color="${on ? "#9354ff" : "#44306e"}"/></linearGradient>
+          <linearGradient id="${uid}nh" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stop-color="${on ? "#7c3aed" : (light ? "#c4b5fd" : "#2f2454")}"/><stop offset="100%" stop-color="${on ? "#9333ea" : (light ? "#d8b4fe" : "#44306e")}"/></linearGradient>
         </defs>
         <g opacity="${dim}">
-          <!-- Chrome side jacks matching GP-200 hardware chain -->
-          <rect x="11" y="60" width="7" height="18" rx="2" fill="#e2e8f0" stroke="#475569" stroke-width="1"/>
-          <rect x="102" y="60" width="7" height="18" rx="2" fill="#e2e8f0" stroke="#475569" stroke-width="1"/>
-          <!-- NAM VST inspired GP-200 dark obsidian block with iconic purple header -->
-          <rect x="17" y="12" width="86" height="116" rx="13" fill="#13141d" stroke="${on ? "#8b5cf6" : "#475569"}" stroke-width="2.2"/>
-          <!-- Violet NAM VST header + wave crest -->
+          <rect x="11" y="60" width="7" height="18" rx="2" fill="${light ? "#e8decb" : "#e2e8f0"}" stroke="${light ? "#a8967a" : "#475569"}" stroke-width="1"/>
+          <rect x="102" y="60" width="7" height="18" rx="2" fill="${light ? "#e8decb" : "#e2e8f0"}" stroke="${light ? "#a8967a" : "#475569"}" stroke-width="1"/>
+          <rect x="17" y="12" width="86" height="116" rx="13" fill="${light ? "#fdfaf2" : "#13141d"}" stroke="${on ? "#8b5cf6" : (light ? "#c5b496" : "#475569")}" stroke-width="2.2"/>
           <rect x="21" y="16" width="78" height="30" rx="9" fill="url(#${uid}nh)"/>
           <path d="M27 31 Q32 21 37 31 T47 31" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round"/>
           <text x="72" y="36.5" text-anchor="middle" font-family="Space Grotesk, sans-serif" font-size="17" font-weight="900" fill="#ffffff" letter-spacing="0.8">NAM</text>
-          <!-- Model loader slot -->
-          <rect x="23" y="52" width="74" height="16" rx="4" fill="#08090e" stroke="#3b2f6e" stroke-width="1.2"/>
-          <rect x="28" y="58.5" width="42" height="3" rx="1.5" fill="${on ? "#a78bfa" : "#475569"}"/>
-          <circle cx="88" cy="60" r="3" fill="${on ? "#4ade80" : "#334155"}"/>
-          <!-- 3 Iconic NAM VST circular ring-arc knobs -->
-          ${namArcKnob(35, 95, 7.6, 0.62, on ? "#7c5cff" : "#475569")}
-          ${namArcKnob(60, 95, 7.6, 0.50, on ? "#a78bfa" : "#475569")}
-          ${namArcKnob(85, 95, 7.6, 0.74, on ? "#7c5cff" : "#475569")}
-          <!-- Subtle neural label footer -->
-          <text x="60" y="120" text-anchor="middle" font-family="Space Mono, monospace" font-size="6.8" font-weight="700" fill="${on ? "#c4b5fd" : "#64748b"}" letter-spacing="1">NEURAL AMP</text>
+          <rect x="23" y="52" width="74" height="16" rx="4" fill="${light ? "#f3ecff" : "#08090e"}" stroke="${light ? "#cbb8f5" : "#3b2f6e"}" stroke-width="1.2"/>
+          <rect x="28" y="58.5" width="42" height="3" rx="1.5" fill="${on ? "#7c3aed" : (light ? "#b8a7c9" : "#475569")}"/>
+          <circle cx="88" cy="60" r="3" fill="${on ? "#16a34a" : (light ? "#d8cbb4" : "#334155")}"/>
+          ${namArcKnob(35, 95, 7.6, 0.62, on ? "#7c3aed" : "#94a3b8", "#0d0f16", light)}
+          ${namArcKnob(60, 95, 7.6, 0.50, on ? "#9333ea" : "#94a3b8", "#0d0f16", light)}
+          ${namArcKnob(85, 95, 7.6, 0.74, on ? "#7c3aed" : "#94a3b8", "#0d0f16", light)}
+          <text x="60" y="120" text-anchor="middle" font-family="Space Mono, monospace" font-size="6.8" font-weight="700" fill="${on ? (light ? "#5b21b6" : "#c4b5fd") : (light ? "#8c7d66" : "#64748b")}" letter-spacing="1">NEURAL AMP</text>
         </g>
       </svg>`;
     }
 
-    // Authentic GP-200 Boss-style stomp tiles with exact firmware RGB colors & emblems
+    // Authentic GP-200 Boss-style stomp tiles with Light Boutique Ceramic adaptation when light=true
     const PAL = {
-      PRE: { top: "#3b98ff", bot: "#186ce8", pad: "#2680fa", rim: "#7cc0ff", fg: "#ffffff", sym: "#9cd0ff" },
-      DST: { top: "#ff3856", bot: "#c9122e", pad: "#ed2442", rim: "#ff788d", fg: "#ffffff", sym: "#8f0c20" },
-      NR:  { top: "#eceff4", bot: "#b4bac6", pad: "#d6dbe3", rim: "#ffffff", fg: "#333842", sym: "#6b7280" },
-      EQ:  { top: "#3cf5b5", bot: "#0ec282", pad: "#1fe09c", rim: "#8effd8", fg: "#ffffff", sym: "#0a4f36" },
-      MOD: { top: "#3cd6ff", bot: "#0e9fd9", pad: "#1ebdf2", rim: "#8ce8ff", fg: "#ffffff", sym: "#0b5e85" },
-      DLY: { top: "#ff3d96", bot: "#bf1261", pad: "#e6247c", rim: "#ff85bd", fg: "#ffffff", sym: "#850a42" },
-      RVB: { top: "#ffac36", bot: "#de6d06", pad: "#f78d19", rim: "#ffd080", fg: "#ffffff", sym: "#b85506" },
+      PRE: { top: "#3b98ff", bot: "#186ce8", pad: "#2680fa", rim: "#7cc0ff", fg: "#ffffff", sym: "#9cd0ff", lSym: "#1d4ed8" },
+      DST: { top: "#ff3856", bot: "#c9122e", pad: "#ed2442", rim: "#ff788d", fg: "#ffffff", sym: "#8f0c20", lSym: "#be123c" },
+      NR:  { top: "#eceff4", bot: "#b4bac6", pad: "#d6dbe3", rim: "#ffffff", fg: "#333842", sym: "#6b7280", lSym: "#5c4e3c" },
+      EQ:  { top: "#3cf5b5", bot: "#0ec282", pad: "#1fe09c", rim: "#8effd8", fg: "#ffffff", sym: "#0a4f36", lSym: "#047857" },
+      MOD: { top: "#3cd6ff", bot: "#0e9fd9", pad: "#1ebdf2", rim: "#8ce8ff", fg: "#ffffff", sym: "#0b5e85", lSym: "#0369a1" },
+      DLY: { top: "#ff3d96", bot: "#bf1261", pad: "#e6247c", rim: "#ff85bd", fg: "#ffffff", sym: "#850a42", lSym: "#be185d" },
+      RVB: { top: "#ffac36", bot: "#de6d06", pad: "#f78d19", rim: "#ffd080", fg: "#ffffff", sym: "#b85506", lSym: "#c2410c" },
     };
     const c = PAL[fam] || PAL.DST;
-    const topC = on ? c.top : "#3d424d";
-    const botC = on ? c.bot : "#1e2128";
-    const padC = on ? c.pad : "#2a2e37";
-    const fgC  = on ? c.fg  : "#9ca3af";
-    const symC = on ? c.sym : "#6b7280";
+    // Keep vivid, full-saturation GP-200 colors when ON in Light Mode; only replace dark charcoal bypassed tiles with warm studio stone!
+    const topC = light
+      ? (on ? c.top : "#eae0ce")
+      : (on ? c.top : "#3d424d");
+    const botC = light
+      ? (on ? mixHex(c.bot, c.top, 0.22) : "#d2c3aa")
+      : (on ? c.bot : "#1e2128");
+    const padC = light
+      ? (on ? c.pad : "#e0d4be")
+      : (on ? c.pad : "#2a2e37");
+    const fgC  = light
+      ? (on ? c.fg : "#6e5f4a")
+      : (on ? c.fg  : "#9ca3af");
+    const symC = light
+      ? (on ? c.sym : "#8c7d66")
+      : (on ? c.sym : "#6b7280");
+    const rimCol = light
+      ? (on ? c.rim : "#b8a68a")
+      : (on ? c.rim : "#475569");
 
     let glyph = "";
     if (fam === "PRE") {
       glyph = `<circle cx="60" cy="44" r="18" fill="${symC}" opacity="0.88"/>
-               <rect x="57" y="28" width="6" height="17" rx="3" fill="#ffffff"/>`;
+               <rect x="57" y="28" width="6" height="17" rx="3" fill="${on ? "#ffffff" : (light ? "#6e5f4a" : "#ffffff")}"/>`;
     } else if (fam === "DST") {
       glyph = `<path d="M27 46 L32 30 L37 54 L42 29 L46 53 L51 35 L55 49 L60 28 L65 55 L70 33 L75 51 L80 31 L85 52 L92 43" fill="none" stroke="${symC}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>`;
     } else if (fam === "NR") {
@@ -1411,16 +1511,12 @@ window.PedalArt = (() => {
         <linearGradient id="${uid}b" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${topC}"/><stop offset="100%" stop-color="${botC}"/></linearGradient>
       </defs>
       <g opacity="${dim}">
-        <!-- Authentic GP-200 chrome side jacks -->
-        <rect x="12" y="60" width="7" height="18" rx="2" fill="#e2e8f0" stroke="#475569" stroke-width="1"/>
-        <rect x="101" y="60" width="7" height="18" rx="2" fill="#e2e8f0" stroke="#475569" stroke-width="1"/>
-        <!-- Glossy Boss-style stomp chassis -->
-        <rect x="18" y="12" width="84" height="116" rx="14" fill="url(#${uid}b)" stroke="${on ? c.rim : "#475569"}" stroke-width="1.8"/>
-        <!-- Upper graphic section -->
+        <rect x="12" y="60" width="7" height="18" rx="2" fill="${light ? "#e8decb" : "#e2e8f0"}" stroke="${light ? "#9b876a" : "#475569"}" stroke-width="1"/>
+        <rect x="101" y="60" width="7" height="18" rx="2" fill="${light ? "#e8decb" : "#e2e8f0"}" stroke="${light ? "#9b876a" : "#475569"}" stroke-width="1"/>
+        <rect x="18" y="12" width="84" height="116" rx="14" fill="url(#${uid}b)" stroke="${rimCol}" stroke-width="1.8"/>
         ${glyph}
-        <!-- Raised Boss-style lower footswitch pad with specular top edge -->
-        <rect x="21" y="69" width="78" height="53" rx="10" fill="${padC}" stroke="rgba(255,255,255,0.34)" stroke-width="1.3"/>
-        <line x1="29" y1="71" x2="91" y2="71" stroke="rgba(255,255,255,0.52)" stroke-width="1.4" stroke-linecap="round"/>
+        <rect x="21" y="69" width="78" height="53" rx="10" fill="${padC}" stroke="${light && !on ? "rgba(110,88,58,0.28)" : "rgba(255,255,255,0.34)"}" stroke-width="1.3"/>
+        <line x1="29" y1="71" x2="91" y2="71" stroke="${light && !on ? "rgba(255,255,255,0.75)" : "rgba(255,255,255,0.52)"}" stroke-width="1.4" stroke-linecap="round"/>
         <text x="60" y="106" text-anchor="middle" font-family="Space Grotesk, sans-serif" font-size="${fam.length === 2 ? 29 : 25}" font-weight="900" fill="${fgC}" letter-spacing="0.4">${fam}</text>
       </g>
     </svg>`;
@@ -1873,11 +1969,13 @@ window.PedalArt = (() => {
     </svg>`;
   }
 
-  function render(ef, mode = "realistic") {
-    const P = themePalette(mode);
+  function render(ef, mode = "realistic", light = null) {
+    const isLight = isLightUi(light);
+    const P = themePalette(isLight ? "mono-light" : mode);
     if (!ef || ef.isNone) return renderNone(P);
-    if (mode === "gp200-hw") return renderGp200Hardware(ef);
-    return renderRealistic(ef);
+    // Keep authentic dark-mode pedal artwork across Dark & Light modes; CSS softens shadows/contrast harmoniously on parchment
+    if (mode === "gp200-hw") return renderGp200Hardware(ef, false);
+    return renderRealistic(ef, false);
   }
 
   function skinColor(ef, mode = "realistic") {

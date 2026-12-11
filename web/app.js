@@ -29,6 +29,7 @@ const THEME_DEFS = [
   { id: "fuego-altar",       name: "Fuego de Altar",    sub: "Live Stage", bg: "#0f1113", s1: "#181a1d", fg: "#f5f7fa", red: "#f59e0b" },
   { id: "obsidiana-carmesi", name: "Obsidiana Carmesí", sub: "Live Stage", bg: "#0f1113", s1: "#181a1d", fg: "#f5f7fa", red: "#e11d48" },
   { id: "cobalto-nocturno",  name: "Cobalto Nocturno",  sub: "Live Stage", bg: "#0f1113", s1: "#181a1d", fg: "#f5f7fa", red: "#3b82f6" },
+  { id: "noche-carmesi",     name: "Noche Carmesí",     sub: "Clásico",    bg: "#050507", s1: "#0e0e11", fg: "#f5f5f7", red: "#d71921" },
   { id: "escenario-polar",   name: "Escenario Polar",   sub: "Live Stage", bg: "#0f1113", s1: "#181a1d", fg: "#f5f7fa", red: "#38bdf8" },
   { id: "brasas-vivo",       name: "Brasas del Vivo",   sub: "Live Stage", bg: "#0f1113", s1: "#181a1d", fg: "#f5f7fa", red: "#f97316" },
   { id: "consola-esmeralda", name: "Consola Esmeralda", sub: "Live Stage", bg: "#0f1113", s1: "#181a1d", fg: "#f5f7fa", red: "#10b981" },
@@ -36,7 +37,7 @@ const THEME_DEFS = [
   { id: "acustica-indigo",   name: "Acústica Índigo",   sub: "Live Stage", bg: "#0f1113", s1: "#181a1d", fg: "#f5f7fa", red: "#6366f1" },
   { id: "atmosfera-violeta", name: "Atmósfera Violeta", sub: "Live Stage", bg: "#0f1113", s1: "#181a1d", fg: "#f5f7fa", red: "#a855f7" },
   { id: "bruma-nordica",     name: "Bruma Nórdica",     sub: "Live Stage", bg: "#0f1113", s1: "#181a1d", fg: "#f5f7fa", red: "#67b7d1" },
-  { id: "pergamino-vintage", name: "Pergamino Vintage", sub: "Live Stage", bg: "#0f1113", s1: "#181a1d", fg: "#f5f7fa", red: "#d97706" },
+  { id: "pergamino-vintage", name: "Pergamino Vintage", sub: "Clásico",    bg: "#f1eadc", s1: "#fdfaf2", fg: "#1f1914", red: "#c2410c" },
   { id: "rosa-neon",         name: "Rosa Neón",         sub: "Live Stage", bg: "#0f1113", s1: "#181a1d", fg: "#f5f7fa", red: "#ec4899" },
   { id: "menta-electrica",   name: "Menta Eléctrica",   sub: "Live Stage", bg: "#0f1113", s1: "#181a1d", fg: "#f5f7fa", red: "#2dd4bf" },
   { id: "oro-estudio",       name: "Oro Estudio",       sub: "Live Stage", bg: "#0f1113", s1: "#181a1d", fg: "#f5f7fa", red: "#eab308" },
@@ -1106,7 +1107,7 @@ function renderChain(p, dc) {
         const dx = ev.clientX - startX;
         const dy = ev.clientY - startY;
         if (!active) {
-          if (Math.hypot(dx, dy) < 5) return;
+          if (Math.hypot(dx, dy) < 10) return;
           startDrag(ev);
         }
         ev.preventDefault();
@@ -1131,13 +1132,16 @@ function renderChain(p, dc) {
         if (ghost) { ghost.remove(); ghost = null; ghostPill = null; }
       };
 
-      const onUp = () => {
+      const onUp = (ev) => {
         const wasActive = active;
         const dropIdx = targetIdx;
         const dropG = targetGroup;
         const dropR = targetRank;
+        const totalDist = ev ? Math.hypot(ev.clientX - startX, ev.clientY - startY) : 999;
         cleanup();
         if (!wasActive) return;
+        const sameSpot = isDual ? (dropG === groupIdx && dropR === rankInGroup) : (dropIdx === pos);
+        if (sameSpot && totalDist < 18) return;
         suppressClickUntil = Date.now() + 260;
         if (isDual && dropG !== null && dropG >= 0 && dropG <= 3) {
           const groups = [
