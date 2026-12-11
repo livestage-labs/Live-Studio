@@ -29,6 +29,7 @@ import glob
 import hashlib
 import math
 import os
+import queue
 import select
 import struct
 import sys
@@ -329,8 +330,143 @@ def _find_usb_vid_pid_for_sound_card(card_dir: str) -> tuple[str, str, str]:
     return "", "", ""
 
 
+def _winmm_query_dev_interface(winmm, is_input: bool, dev_idx: int) -> str:
+    """Query Windows USB device interface path (contains vid_84ef&pid_002a / pid_002b)."""
+    import ctypes
+    from ctypes import wintypes
+
+    DRV_QUERYDEVICEINTERFACE = 0x0801
+    DRV_QUERYDEVICEINTERFACESIZE = 0x0802
+    fn = winmm.midiInMessage if is_input else winmm.midiOutMessage
+    try:
+        size = wintypes.DWORD(0)
+        rc = fn(ctypes.c_void_p(dev_idx), DRV_QUERYDEVICEINTERFACESIZE, ctypes.byref(size), 0)
+        if rc != 0 or size.value < 4 or size.value > 4096:
+            return ""
+        buf = ctypes.create_unicode_buffer(size.value // 2 + 2)
+        rc2 = fn(ctypes.c_void_p(dev_idx), DRV_QUERYDEVICEINTERFACE, buf, size.value)
+        if rc2 != 0:
+            return ""
+        return (buf.value or "").lower()
+    except Exception:
+        return ""
+
+
+def _detect_usb_mode_windows() -> dict:
+    """Detect GP-200 Normal (84EF:002A) or Bootloader (84EF:002B) via WinMM + USB interface path."""
+    import ctypes
+    from ctypes import wintypes
+
+    winmm = ctypes.windll.winmm
+
+    class MIDIINCAPSW(ctypes.Structure):
+        _fields_ = [
+            ("wMid", wintypes.WORD),
+            ("wPid", wintypes.WORD),
+            ("vDriverVersion", wintypes.UINT),
+            ("szPname", wintypes.WCHAR * 32),
+            ("dwSupport", wintypes.DWORD),
+        ]
+
+    class MIDIOUTCAPSW(ctypes.Structure):
+        _fields_ = [
+            ("wMid", wintypes.WORD),
+            ("wPid", wintypes.WORD),
+            ("vDriverVersion", wintypes.UINT),
+            ("szPname", wintypes.WCHAR * 32),
+            ("wTechnology", wintypes.WORD),
+            ("wVoices", wintypes.WORD),
+            ("wNotes", wintypes.WORD),
+            ("wChannelMask", wintypes.WORD),
+            ("dwSupport", wintypes.DWORD),
+        ]
+
+    def classify(name: str, iface: str) -> str | None:
+        if f"vid_{VALETON_VID}&pid_{PID_BOOTLOADER}" in iface:
+            return "bootloader"
+        if f"vid_{VALETON_VID}&pid_{PID_NORMAL}" in iface:
+            return "normal"
+        u = (name or "").upper()
+        if "GP200" in u or "GP-200" in u or "VALETON" in u:
+            if any(k in u for k in ("UPDATE", "BOOT", "DFU", "LOADER")):
+                return "bootloader"
+            return "normal"
+        return None
+
+    in_boot, in_norm = None, None
+    for i in range(winmm.midiInGetNumDevs()):
+        caps = MIDIINCAPSW()
+        if winmm.midiInGetDevCapsW(i, ctypes.byref(caps), ctypes.sizeof(caps)) == 0:
+            iface = _winmm_query_dev_interface(winmm, True, i)
+            kind = classify(caps.szPname, iface)
+            if kind == "bootloader" and in_boot is None:
+                in_boot = (i, caps.szPname)
+            elif kind == "normal" and in_norm is None:
+                in_norm = (i, caps.szPname)
+
+    out_boot, out_norm = None, None
+    for i in range(winmm.midiOutGetNumDevs()):
+        caps = MIDIOUTCAPSW()
+        if winmm.midiOutGetDevCapsW(i, ctypes.byref(caps), ctypes.sizeof(caps)) == 0:
+            iface = _winmm_query_dev_interface(winmm, False, i)
+            kind = classify(caps.szPname, iface)
+            if kind == "bootloader" and out_boot is None:
+                out_boot = (i, caps.szPname)
+            elif kind == "normal" and out_norm is None:
+                out_norm = (i, caps.szPname)
+
+    if in_boot is not None or out_boot is not None:
+        ready = in_boot is not None and out_boot is not None
+        label = (in_boot or out_boot)[1] or "Valeton GP-200 Update"
+        mpath = f"winmm:{in_boot[0]}:{out_boot[0]}:{label}" if ready else None
+        return {
+            "platformSupported": True,
+            "mode": "bootloader",
+            "bootloaderReady": ready,
+            "normalReady": False,
+            "midiPath": mpath,
+            "vidPid": f"{VALETON_VID}:{PID_BOOTLOADER}",
+            "productName": label,
+            "message": (
+                f"GP-200 detectada en MODO UPDATE ({VALETON_VID}:{PID_BOOTLOADER}) en WinMM ({label})."
+                if ready
+                else f"GP-200 en modo Update ({VALETON_VID}:{PID_BOOTLOADER}), esperando puerto MIDI Windows..."
+            ),
+        }
+
+    if in_norm is not None and out_norm is not None:
+        label = in_norm[1] or "Valeton GP-200"
+        mpath = f"winmm:{in_norm[0]}:{out_norm[0]}:{label}"
+        return {
+            "platformSupported": True,
+            "mode": "normal",
+            "bootloaderReady": False,
+            "normalReady": True,
+            "midiPath": mpath,
+            "vidPid": f"{VALETON_VID}:{PID_NORMAL}",
+            "productName": label,
+            "message": (
+                f"GP-200 detectada en modo Normal ({VALETON_VID}:{PID_NORMAL}) vía WinMM. "
+                "Al tocar Actualizar, Live Studio intentará pasarla automáticamente a Modo Update."
+            ),
+        }
+
+    return {
+        "platformSupported": True,
+        "mode": "disconnected",
+        "bootloaderReady": False,
+        "normalReady": False,
+        "midiPath": None,
+        "vidPid": None,
+        "productName": None,
+        "message": "No se detecta ninguna Valeton GP-200 por USB en Windows.",
+    }
+
+
 def detect_usb_mode() -> dict:
     """Detect whether a Valeton GP-200 is attached in Normal (84EF:002A) or Bootloader (84EF:002B) mode."""
+    if sys.platform == "win32":
+        return _detect_usb_mode_windows()
     if not sys.platform.startswith("linux"):
         return {
             "platformSupported": False,
@@ -340,7 +476,7 @@ def detect_usb_mode() -> dict:
             "midiPath": None,
             "vidPid": None,
             "productName": None,
-            "message": "El actualizador nativo rawmidi está disponible en Linux.",
+            "message": "El actualizador nativo está disponible en Linux y Windows.",
         }
 
     found_boot = None
@@ -538,6 +674,182 @@ class RawMidiBootloaderIo(BootloaderIo):
                         raise IOError("Frame SysEx del bootloader excedió 4096 bytes.")
 
 
+class WinMmBootloaderIo(BootloaderIo):
+    """Zero-dependency Windows WinMM SysEx frame transport for GP-200 bootloader & mode switch."""
+
+    def __init__(self, dev_path: str):
+        parts = dev_path.split(":", 3)
+        if len(parts) < 3 or parts[0] != "winmm":
+            raise ValueError(f"Ruta WinMM inválida: {dev_path}")
+        self.dev_path = dev_path
+        self.in_idx = int(parts[1])
+        self.out_idx = int(parts[2])
+        self.label = parts[3] if len(parts) > 3 else "GP-200"
+        self.h_in = None
+        self.h_out = None
+        self._closed = True
+        self._rx_frames: queue.Queue[bytes] = queue.Queue()
+        self._rx_buf = bytearray()
+        self._in_sysex = False
+        self._in_bufs = []
+        self._in_hdrs = []
+        self._cb_ref = None
+        self._ctypes = None
+        self._winmm = None
+        self._MIDIHDR = None
+
+    def open(self):
+        if not self._closed:
+            return
+        import ctypes
+        from ctypes import wintypes
+
+        self._ctypes = ctypes
+        self._winmm = ctypes.windll.winmm
+        self.h_in = ctypes.c_void_p()
+        self.h_out = ctypes.c_void_p()
+
+        class MIDIHDR(ctypes.Structure):
+            pass
+
+        MIDIHDR._fields_ = [
+            ("lpData", ctypes.c_char_p),
+            ("dwBufferLength", wintypes.DWORD),
+            ("dwBytesRecorded", wintypes.DWORD),
+            ("dwUser", ctypes.c_size_t),
+            ("dwFlags", wintypes.DWORD),
+            ("lpNext", ctypes.POINTER(MIDIHDR)),
+            ("reserved", ctypes.c_size_t),
+            ("dwOffset", wintypes.DWORD),
+            ("dwReserved", ctypes.c_size_t * 8),
+        ]
+        self._MIDIHDR = MIDIHDR
+        CALLBACK_TYPE = ctypes.WINFUNCTYPE(
+            None, ctypes.c_void_p, wintypes.UINT, ctypes.c_size_t, ctypes.c_size_t, ctypes.c_size_t
+        )
+        self._cb_ref = CALLBACK_TYPE(self._on_midi_in)
+        self._closed = False
+        self._rx_buf.clear()
+        self._in_sysex = False
+
+        CALLBACK_FUNCTION = 0x00030000
+        rc_in = self._winmm.midiInOpen(ctypes.byref(self.h_in), self.in_idx, self._cb_ref, 0, CALLBACK_FUNCTION)
+        if rc_in != 0:
+            self._closed = True
+            raise IOError(f"WinMM midiInOpen falló en {self.label} (código {rc_in})")
+        rc_out = self._winmm.midiOutOpen(ctypes.byref(self.h_out), self.out_idx, 0, 0, 0)
+        if rc_out != 0:
+            self._winmm.midiInClose(self.h_in)
+            self.h_in = ctypes.c_void_p()
+            self._closed = True
+            raise IOError(f"WinMM midiOutOpen falló en {self.label} (código {rc_out})")
+
+        for _ in range(16):
+            buf = ctypes.create_string_buffer(4096)
+            hdr = MIDIHDR()
+            hdr.lpData = ctypes.cast(buf, ctypes.c_char_p)
+            hdr.dwBufferLength = 4096
+            self._winmm.midiInPrepareHeader(self.h_in, ctypes.byref(hdr), ctypes.sizeof(hdr))
+            self._winmm.midiInAddBuffer(self.h_in, ctypes.byref(hdr), ctypes.sizeof(hdr))
+            self._in_bufs.append(buf)
+            self._in_hdrs.append(hdr)
+        self._winmm.midiInStart(self.h_in)
+        self.drain_input()
+
+    def _on_midi_in(self, hmidi, wmsg, dwinst, dwparam1, dwparam2):
+        # MIM_LONGDATA = 0x3C4
+        if self._closed or wmsg != 0x3C4 or not dwparam1:
+            return
+        try:
+            hdr = self._ctypes.cast(dwparam1, self._ctypes.POINTER(self._MIDIHDR)).contents
+            n = int(hdr.dwBytesRecorded)
+            if n > 0 and hdr.lpData:
+                raw = self._ctypes.string_at(hdr.lpData, n)
+                for b in raw:
+                    if b == 0xF0:
+                        self._rx_buf = bytearray([0xF0])
+                        self._in_sysex = True
+                    elif self._in_sysex:
+                        self._rx_buf.append(b)
+                        if b == 0xF7:
+                            self._in_sysex = False
+                            self._rx_frames.put(bytes(self._rx_buf))
+                            self._rx_buf.clear()
+                        elif len(self._rx_buf) > 4096:
+                            self._in_sysex = False
+                            self._rx_buf.clear()
+            if not self._closed and self.h_in and self.h_in.value:
+                hdr.dwBytesRecorded = 0
+                self._winmm.midiInAddBuffer(self.h_in, dwparam1, self._ctypes.sizeof(self._MIDIHDR))
+        except Exception:
+            pass
+
+    def close(self):
+        self._closed = True
+        if self._winmm is not None:
+            if self.h_in and self.h_in.value:
+                try:
+                    self._winmm.midiInStop(self.h_in)
+                    self._winmm.midiInReset(self.h_in)
+                    for hdr in self._in_hdrs:
+                        self._winmm.midiInUnprepareHeader(self.h_in, self._ctypes.byref(hdr), self._ctypes.sizeof(hdr))
+                    self._winmm.midiInClose(self.h_in)
+                except Exception:
+                    pass
+                self.h_in = None
+            if self.h_out and self.h_out.value:
+                try:
+                    self._winmm.midiOutReset(self.h_out)
+                    self._winmm.midiOutClose(self.h_out)
+                except Exception:
+                    pass
+                self.h_out = None
+        self._in_hdrs.clear()
+        self._in_bufs.clear()
+        self._rx_buf.clear()
+        self._in_sysex = False
+
+    def drain_input(self):
+        while True:
+            try:
+                self._rx_frames.get_nowait()
+            except queue.Empty:
+                break
+        self._rx_buf.clear()
+        self._in_sysex = False
+
+    def write_frame(self, frame: bytes, timeout: float = ACTION_TIMEOUT_SEC):
+        if self._closed or not self.h_out or not self.h_out.value:
+            raise IOError("Puerto MIDI Windows cerrado.")
+        buf = self._ctypes.create_string_buffer(frame, len(frame))
+        hdr = self._MIDIHDR()
+        hdr.lpData = self._ctypes.cast(buf, self._ctypes.c_char_p)
+        hdr.dwBufferLength = len(frame)
+        self._winmm.midiOutPrepareHeader(self.h_out, self._ctypes.byref(hdr), self._ctypes.sizeof(hdr))
+        rc = self._winmm.midiOutLongMsg(self.h_out, self._ctypes.byref(hdr), self._ctypes.sizeof(hdr))
+        deadline = time.monotonic() + max(0.5, timeout)
+        while (hdr.dwFlags & 0x01) == 0 and time.monotonic() < deadline:
+            time.sleep(0.001)
+        self._winmm.midiOutUnprepareHeader(self.h_out, self._ctypes.byref(hdr), self._ctypes.sizeof(hdr))
+        if rc != 0:
+            raise IOError(f"WinMM midiOutLongMsg falló (código {rc})")
+
+    def read_frame(self, timeout: float = ACTION_TIMEOUT_SEC) -> bytes | None:
+        if self._closed:
+            raise IOError("Puerto MIDI Windows cerrado.")
+        try:
+            return self._rx_frames.get(timeout=max(0.05, timeout))
+        except queue.Empty:
+            return None
+
+
+def create_bootloader_io(midi_path: str) -> BootloaderIo:
+    """Create platform-native SysEx bootloader I/O (Windows WinMM or Linux ALSA rawmidi)."""
+    if sys.platform == "win32" or str(midi_path or "").startswith("winmm:"):
+        return WinMmBootloaderIo(midi_path)
+    return RawMidiBootloaderIo(midi_path)
+
+
 # ---------------------------------------------------------------------------
 # Built-in Bootloader Simulator (for offline end-to-end verification tests)
 # ---------------------------------------------------------------------------
@@ -715,7 +1027,7 @@ class NativeFirmwareFlasher:
                 "Apagá la pedalera, mantené los 2 footswitches centrales superiores + la perilla PARA y encendela."
             )
         self._pause_editor_midi()
-        io = RawMidiBootloaderIo(usb["midiPath"])
+        io = create_bootloader_io(usb["midiPath"])
         try:
             io.open()
             io.write_frame(PKT_IDENTITY_QUERY, timeout=5.0)
@@ -884,7 +1196,7 @@ class NativeFirmwareFlasher:
 
     def _trigger_bootloader_entry(self, normal_midi_path: str):
         """Send official Valeton Normal->Update entry frames on 84EF:002A."""
-        io = RawMidiBootloaderIo(normal_midi_path)
+        io = create_bootloader_io(normal_midi_path)
         try:
             io.open()
             io.write_frame(PKT_ENTER_BOOT_1, timeout=3.0)
@@ -943,7 +1255,7 @@ class NativeFirmwareFlasher:
                         # If normal write fails, fall through to waiting for bootloader seamlessly
                         pass
                 boot_midi_path = self._wait_for_bootloader_usb()
-            io = RawMidiBootloaderIo(boot_midi_path)
+            io = create_bootloader_io(boot_midi_path)
             self.execute_flash_sync(image, io, wait_for_usb_return=True)
         except Exception as e:
             with self._lock:

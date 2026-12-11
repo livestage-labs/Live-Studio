@@ -6,6 +6,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 import urllib.parse
 import urllib.request
 import zipfile
@@ -115,13 +116,15 @@ def save_uploaded_bin(category: str, filename: str, content: bytes) -> dict:
 
 def _http_get_bytes(url: str, timeout: int = 20) -> bytes:
     try:
-        req = urllib.request.Request(url, headers={"User-Agent": "GP200-Linux-Mod-Studio/1.0"})
+        req = urllib.request.Request(url, headers={"User-Agent": "Live-Studio/1.8"})
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             return resp.read()
     except Exception:
+        cflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
         out = subprocess.check_output(
-            ["curl", "-4", "-fsSL", "--max-time", str(timeout), "-A", "GP200-Linux-Mod-Studio/1.0", url],
+            ["curl", "-4", "-fsSL", "--max-time", str(timeout), "-A", "Live-Studio/1.8", url],
             stderr=subprocess.PIPE,
+            creationflags=cflags,
         )
         return out
 
@@ -188,9 +191,11 @@ def _version_tuple(text: str) -> tuple[int, ...]:
 def _download_url_follow_redirects(url: str, timeout: int = 90) -> bytes:
     """Download URL safely even when CDN redirect headers contain unencoded spaces."""
     try:
+        cflags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0
         return subprocess.check_output(
             ["curl", "-4", "-fsSL", "--max-time", str(timeout), "-A", "Mozilla/5.0", url],
             stderr=subprocess.PIPE,
+            creationflags=cflags,
         )
     except Exception:
         # Fallback to urllib with manual Location space-encoding

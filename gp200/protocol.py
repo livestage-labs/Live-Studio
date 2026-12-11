@@ -70,27 +70,62 @@ def _winmm_find_ports() -> tuple[int, int, str]:
             ("dwSupport", wintypes.DWORD),
         ]
 
-    def is_gp(name: str) -> bool:
+    def _query_iface(is_in: bool, idx: int) -> str:
+        fn = winmm.midiInMessage if is_in else winmm.midiOutMessage
+        try:
+            sz = wintypes.DWORD(0)
+            if fn(ctypes.c_void_p(idx), 0x0802, ctypes.byref(sz), 0) != 0 or sz.value < 4 or sz.value > 4096:
+                return ""
+            buf = ctypes.create_unicode_buffer(sz.value // 2 + 2)
+            if fn(ctypes.c_void_p(idx), 0x0801, buf, sz.value) != 0:
+                return ""
+            return (buf.value or "").lower()
+        except Exception:
+            return ""
+
+    def is_boot(name: str, iface: str) -> bool:
+        if "vid_84ef&pid_002b" in iface:
+            return True
         u = (name or "").upper()
-        return "GP200" in u or "GP-200" in u or "VALETON" in u
+        return ("GP200" in u or "GP-200" in u or "VALETON" in u) and any(k in u for k in ("UPDATE", "BOOT", "DFU"))
+
+    def is_gp(name: str, iface: str) -> bool:
+        if "vid_84ef&pid_002a" in iface:
+            return True
+        u = (name or "").upper()
+        return ("GP200" in u or "GP-200" in u or "VALETON" in u) and not is_boot(name, iface)
 
     in_idx, out_idx, dev_name = -1, -1, ""
+    saw_boot = False
     for i in range(winmm.midiInGetNumDevs()):
         caps = MIDIINCAPSW()
         if winmm.midiInGetDevCapsW(i, ctypes.byref(caps), ctypes.sizeof(caps)) == 0:
-            if is_gp(caps.szPname):
+            iface = _query_iface(True, i)
+            if is_boot(caps.szPname, iface):
+                saw_boot = True
+                continue
+            if is_gp(caps.szPname, iface):
                 in_idx = i
                 dev_name = caps.szPname
                 break
     for i in range(winmm.midiOutGetNumDevs()):
         caps = MIDIOUTCAPSW()
         if winmm.midiOutGetDevCapsW(i, ctypes.byref(caps), ctypes.sizeof(caps)) == 0:
-            if is_gp(caps.szPname):
+            iface = _query_iface(False, i)
+            if is_boot(caps.szPname, iface):
+                saw_boot = True
+                continue
+            if is_gp(caps.szPname, iface):
                 out_idx = i
                 if not dev_name:
                     dev_name = caps.szPname
                 break
     if in_idx < 0 or out_idx < 0:
+        if saw_boot:
+            raise FileNotFoundError(
+                "La GP-200 está conectada en Modo Update / Bootloader (84EF:002B), no en Modo Normal. "
+                "Usá la pestaña Firmware para flashear o reiniciá la pedalera normalmente."
+            )
         raise FileNotFoundError("No se detectó la Valeton GP-200 por USB-MIDI en Windows (WinMM).")
     return in_idx, out_idx, f"WinMM:{dev_name}"
 

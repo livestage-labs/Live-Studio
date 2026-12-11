@@ -29,7 +29,7 @@
 ## Novedades en v1.8.0
 
 - **Soporte para Goaltoday Mod v0.8**: Pan A / Pan B independiente, uso simultáneo de **Dual Chain + FX Loop externo** (Serie / Paralelo) y gestión completa de los 32 slots NAM (renombrar, exportar y respaldar en `.zip`).
-- **Actualizador nativo de Firmware para Linux**: actualizá en 1 clic al último Mod Goaltoday (conservando tus NAMs instalados), volvé al Firmware Stock oficial de Valeton o cargá tu propio archivo `.bin`.
+- **Actualizador nativo de Firmware (Windows y Linux)**: actualizá en 1 clic al último Mod Goaltoday (conservando tus NAMs instalados), volvé al Firmware Stock oficial de Valeton o cargá tu propio archivo `.bin`.
 - **Dual Chain rediseñado**: vista real de 2 cadenas paralelas (A / B) con arrastre fluido entre cadenas y panel de mezcla desplegable.
 - **Global completo (PC y Android)**: todos los ajustes globales de la GP-200 más control en vivo de **Afinador, Looper, Tap Tempo, EXP 1 y CTRL 1–8**.
 - **Backup de Presets + Escenas**: nuevo botón en Librería para respaldar todos los presets junto con sus 4 escenas en `.zip`.
@@ -102,7 +102,7 @@
 - **Global Settings completos**: Volumen Maestro, Nivel/Modo de Entrada (`E.GT` / `A.GT` / `Line`), `No CAB (L/R)`, Auto CAB Match, Audio USB 6-In/4-Out, **Global EQ Paramétrico de 4 Bandas** con gráfica interactiva y Reset Plano, **Looper, Afinador, EXP1 y CTRL 1–8 en vivo vía MIDI CC**, **MIDI & Clock**, **EXP2 / Footswitches Externos** y **Diagnóstico de Sistema GP-200**.
 - **Caja de ritmos (100 patrones)** con control de tempo y volumen desde PC y Android.
 - **Backup completo de los 256 presets + Escenas** (`.prst` + `.gpscene` + `.zip`) con progreso en vivo.
-- **Actualizador Nativo de Firmware Linux**: actualización en 1 clic a la última versión del Mod Goaltoday (conservando NAMs instalados) o al Firmware Stock oficial de Valeton, más soporte manual `.bin` y verificación `FRMW` + SHA-256.
+- **Actualizador Nativo de Firmware (Windows y Linux)**: actualización en 1 clic a la última versión del Mod Goaltoday (conservando NAMs instalados) o al Firmware Stock oficial de Valeton, más soporte manual `.bin` y verificación `FRMW` + SHA-256.
 
 ### Idiomas y Actualizaciones Automáticas (OTA)
 - **3 idiomas completos al 100%**: **Español**, **English** y **Português** en toda la interfaz de PC y Android (incluyendo cuadros dinámicos, tooltips, placeholders y notificaciones).
@@ -122,7 +122,7 @@
 | Escenas instantáneas (`BASE / A / B / C / D`) y `.gpscene` | — | Sí |
 | Carga nativa de capturas **NAM A2 Lite** (32 slots) | — | Sí |
 | **Dual Chain v0.8** (2 carriles paralelos, Pan A/B y CHAIN + FX Loop) | — | Sí |
-| **Actualizador nativo de Firmware Linux** (Auto Mod / Stock / `.bin`) | Sí | Sí |
+| **Actualizador nativo de Firmware (Windows y Linux)** (Auto Mod / Stock / `.bin`) | Sí | Sí |
 
 ---
 
