@@ -7,9 +7,14 @@ const UI_ICONS = {
   hotspot: '<circle cx="12" cy="12" r="2"/><path d="M16.2 7.8a6 6 0 0 1 0 8.4"/><path d="M7.8 16.2a6 6 0 0 1 0-8.4"/><path d="M19.1 4.9a10 10 0 0 1 0 14.2"/><path d="M4.9 19.1a10 10 0 0 1 0-14.2"/>',
   stop: '<rect x="6" y="6" width="12" height="12" rx="2"/>',
   upload: '<path d="M12 16V4"/><polyline points="7 9 12 4 17 9"/><path d="M4 19h16"/>',
+  alert: '<path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
+  star: '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>',
+  loader: '<path d="M21 12a9 9 0 1 1-6.219-8.56"/>',
 };
-function uiIco(name) {
-  return `<svg class="ui-ico" viewBox="0 0 24 24">${UI_ICONS[name] || ""}</svg>`;
+function uiIco(name, extraCls = "") {
+  const cls = extraCls ? `ui-ico ${extraCls}` : "ui-ico";
+  return `<svg class="${cls}" viewBox="0 0 24 24">${UI_ICONS[name] || ""}</svg>`;
 }
 
 const FAMILY_ACCENT = {
@@ -146,6 +151,10 @@ const state = {
   lastPollFp: null,
   tapTimes: [],
   isDraggingKnob: false,
+  dcBusy: false,
+  dcFxDirty: false,
+  dcFxPreview: null,
+  libBackupTimer: null,
   uiRevision: 0,
   remoteEnabled: false,
   remoteSyncTimer: null,
@@ -675,8 +684,8 @@ function renderAll() {
 
   renderScenes(d.scenes);
   renderDsp(d.dsp);
-  renderChain(p, d.dualChain);
   renderDualChain(d.dualChain, p);
+  renderChain(p, d.dualChain);
   renderInspector(p);
 }
 
@@ -714,7 +723,7 @@ function renderDsp(dsp) {
   const warnBox = $("dspWarnings");
   if (dsp.warnings && dsp.warnings.length) {
     warnBox.classList.remove("hidden");
-    warnBox.innerHTML = dsp.warnings.map((w) => `<div>⚠ ${escHtml(w)}</div>`).join("");
+    warnBox.innerHTML = dsp.warnings.map((w) => `<div>${uiIco("alert")} ${escHtml(w)}</div>`).join("");
   } else {
     warnBox.classList.add("hidden");
     warnBox.innerHTML = "";
@@ -729,7 +738,7 @@ function renderDsp(dsp) {
     const subPct = !b.enabled && b.peakPct > b.pct ? ` (ON: ${b.peakPct}%)` : "";
     chip.innerHTML = `
       <div class="dsp-block-top">
-        <span>${escHtml(b.familyName)}${b.heavyEvenBypassed ? " ★" : ""}</span>
+        <span>${escHtml(b.familyName)}${b.heavyEvenBypassed ? ` ${uiIco("star")}` : ""}</span>
         <span>${b.pct}%${b.enabled ? "" : subPct}</span>
       </div>
       <div class="dsp-block-name" title="${escHtml(b.algorithmName)}">${escHtml(b.algorithmName)}</div>
@@ -758,13 +767,19 @@ function renderScenes(sc) {
 
 function renderChain(p, dc) {
   const strip = $("chainStrip");
+  const stage = strip?.closest(".chain-stage");
   strip.innerHTML = "";
+  const isDual = !!(dc && dc.enabled);
+  strip.classList.toggle("is-dual", isDual);
+  if (stage) stage.classList.toggle("is-dual", isDual);
+
   const order = p.chain;
   let suppressClickUntil = 0;
 
   const commitOrder = async (nextOrder) => {
     pushUndoSnapshot();
     p.chain = nextOrder;
+    state.dcBusy = true;
     renderChain(p, dc);
     renderDualVisualMap(p, dc);
     try {
@@ -772,10 +787,52 @@ function renderChain(p, dc) {
       state.device = updated;
       rememberSnapshot(updated);
       renderDualVisualMap(updated.preset, updated.dualChain);
-    } catch (err) { toast(err.message, "error"); }
+    } catch (err) {
+      toast(err.message, "error");
+      if (state.device) renderAll();
+    } finally {
+      state.dcBusy = false;
+    }
   };
 
-  order.forEach((modIdx, pos) => {
+  const commitDualMove = async (nextOrder, nextStart, nextSplit, nextEnd) => {
+    pushUndoSnapshot();
+    const orderChanged = nextOrder.some((v, i) => v !== order[i]);
+    const cutsChanged = nextStart !== dc.start || nextSplit !== dc.split || nextEnd !== dc.end;
+    if (!orderChanged && !cutsChanged) return;
+    p.chain = nextOrder;
+    dc.start = nextStart;
+    dc.split = nextSplit;
+    dc.end = nextEnd;
+    state.dcBusy = true;
+    renderDualChain(dc, p);
+    renderChain(p, dc);
+    try {
+      const updated = await api("/api/chain/dual-move", {
+        method: "POST",
+        body: {
+          order: nextOrder,
+          start: nextStart,
+          split: nextSplit,
+          end: nextEnd,
+          blend: Number(dc.blend ?? 50),
+          align: Number(dc.align ?? 0),
+          inverted: !!dc.inverted,
+        },
+      });
+      state.device = updated;
+      rememberSnapshot(updated);
+      renderDualChain(updated.dualChain, updated.preset);
+      renderChain(updated.preset, updated.dualChain);
+    } catch (err) {
+      toast(err.message, "error");
+      if (state.device) renderAll();
+    } finally {
+      state.dcBusy = false;
+    }
+  };
+
+  function makePedalTile(modIdx, pos, groupIdx = null, rankInGroup = null) {
     const ef = p.effects[modIdx];
     const tile = document.createElement("div");
     tile.className = `block-tile fam-${ef.familyName}` + (ef.enabled ? "" : " off") + (state.selectedModule === modIdx ? " selected" : "");
@@ -784,7 +841,7 @@ function renderChain(p, dc) {
     tile.style.setProperty("--mc", skinGlow);
 
     let branchHtml = "";
-    if (dc && dc.enabled) {
+    if (!isDual && dc && dc.enabled) {
       if (pos >= dc.start && pos < dc.split) branchHtml = `<span class="branch-tag branch-a">PATH A</span>`;
       else if (pos >= dc.split && pos < dc.end) branchHtml = `<span class="branch-tag branch-b">PATH B</span>`;
     }
@@ -809,6 +866,10 @@ function renderChain(p, dc) {
 
     tile.dataset.modIdx = String(modIdx);
     tile.dataset.chainPos = String(pos);
+    if (groupIdx !== null) {
+      tile.dataset.dcGroup = String(groupIdx);
+      tile.dataset.dcRank = String(rankInGroup);
+    }
 
     const toggleTileBypass = async () => {
       pushUndoSnapshot();
@@ -830,7 +891,6 @@ function renderChain(p, dc) {
     tile.addEventListener("click", (e) => {
       if (Date.now() < suppressClickUntil) return;
       if (e.target.closest(".led-btn") || e.target.closest(".block-fam-btn") || e.target.closest(".block-model-btn")) return;
-      // Clicking an ALREADY selected block toggles its bypass right from the chain!
       if (state.selectedModule === modIdx) {
         toggleTileBypass();
         return;
@@ -871,37 +931,56 @@ function renderChain(p, dc) {
       openBlockPicker(modIdx, "model", e.currentTarget);
     });
 
-    /* Aesthetic Pointer-Events Drag & Drop (crisp elevated clone, zero ugly native PNG ghost) */
+    /* Pointer-Events Drag & Drop (supports BOTH linear chain & 4-lane Dual Chain!) */
     tile.addEventListener("pointerdown", (e) => {
       if (e.button !== 0) return;
       if (e.target.closest(".led-btn") || e.target.closest(".block-fam-btn") || e.target.closest(".block-model-btn")) return;
       const startX = e.clientX;
       const startY = e.clientY;
-      const rect = tile.getBoundingClientRect();
-      const offsetX = startX - rect.left;
-      const offsetY = startY - rect.top;
       const accentCol = FAMILY_ACCENT[ef.familyName] || "#ef4444";
 
       let active = false;
       let ghost = null;
+      let ghostPill = null;
+      let dropCaret = null;
+      let rafId = 0;
+      let lastCx = startX;
+      let lastCy = startY;
+      let prevCx = startX;
+      let smoothTilt = 0;
       let targetIdx = pos;
+      let targetGroup = groupIdx;
+      let targetRank = rankInGroup;
+      let lastHoverKey = "";
       let tilesSnap = [];
+      let lanesSnap = [];
+      const laneLabels = ["→ ENTRADA", "→ CADENA A", "→ CADENA B", "→ SALIDA"];
+      const laneColors = ["#94a3b8", "#38bdf8", "#f43f5e", "#94a3b8"];
 
-      const updateGhostPos = (cx, cy) => {
+      const applyGhostFrame = () => {
+        rafId = 0;
         if (!ghost) return;
-        const x = cx - 36;
-        const y = cy - 46;
-        const tilt = Math.max(-6, Math.min(6, (cx - startX) * 0.03));
-        ghost.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) scale(1.12) rotate(${tilt.toFixed(1)}deg)`;
+        const x = lastCx - 36;
+        const y = lastCy - 46;
+        const vx = lastCx - prevCx;
+        prevCx = lastCx;
+        const desiredTilt = Math.max(-7, Math.min(7, vx * 0.45));
+        smoothTilt = smoothTilt * 0.72 + desiredTilt * 0.28;
+        ghost.style.transform = `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0) scale(1.1) rotate(${smoothTilt.toFixed(1)}deg)`;
       };
 
-      const updateTarget = (cx) => {
+      const scheduleGhost = (cx, cy) => {
+        lastCx = cx;
+        lastCy = cy;
+        if (!rafId) rafId = requestAnimationFrame(applyGhostFrame);
+      };
+
+      const updateTargetLinear = (cx) => {
         let finalIdx = 0;
         for (let i = 0; i < tilesSnap.length; i++) {
           if (i === pos) continue;
           const tRect = tilesSnap[i].rect;
-          const midX = tRect.left + tRect.width / 2;
-          if (cx > midX) finalIdx++;
+          if (cx > tRect.left + tRect.width / 2) finalIdx++;
         }
         finalIdx = Math.max(0, Math.min(order.length - 1, finalIdx));
         if (finalIdx === targetIdx && tilesSnap._applied) return;
@@ -912,26 +991,95 @@ function renderChain(p, dc) {
           el.classList.remove("drag-shift-left", "drag-shift-right", "drag-drop-before", "drag-drop-after");
           el.style.setProperty("--dc", accentCol);
           if (idx === pos) return;
-          if (pos < finalIdx && idx > pos && idx <= finalIdx) {
-            el.classList.add("drag-shift-left");
-          } else if (pos > finalIdx && idx >= finalIdx && idx < pos) {
-            el.classList.add("drag-shift-right");
-          }
-          if (idx === finalIdx && finalIdx !== pos) {
-            el.classList.add(finalIdx > pos ? "drag-drop-after" : "drag-drop-before");
-          }
+          if (pos < finalIdx && idx > pos && idx <= finalIdx) el.classList.add("drag-shift-left");
+          else if (pos > finalIdx && idx >= finalIdx && idx < pos) el.classList.add("drag-shift-right");
+          if (idx === finalIdx && finalIdx !== pos) el.classList.add(finalIdx > pos ? "drag-drop-after" : "drag-drop-before");
         });
+      };
+
+      const updateTargetDual = (cx, cy) => {
+        let bestLane = null;
+        let bestDist = Infinity;
+        for (const ln of lanesSnap) {
+          const r = ln.rect;
+          const inside = cx >= r.left - 12 && cx <= r.right + 12 && cy >= r.top - 10 && cy <= r.bottom + 10;
+          if (inside) { bestLane = ln; break; }
+          const dx = Math.max(r.left - cx, 0, cx - r.right);
+          const dy = Math.max(r.top - cy, 0, cy - r.bottom);
+          const d = Math.hypot(dx, dy);
+          if (d < bestDist) { bestDist = d; bestLane = ln; }
+        }
+        if (!bestLane) return;
+
+        let rank = 0;
+        const otherTiles = bestLane.tiles.filter((t) => t.modIdx !== modIdx);
+        for (const t of otherTiles) {
+          if (cx > t.rect.left + t.rect.width / 2) rank++;
+        }
+        targetGroup = bestLane.group;
+        targetRank = rank;
+
+        const hoverKey = `${targetGroup}:${targetRank}`;
+        if (hoverKey === lastHoverKey) return;
+        lastHoverKey = hoverKey;
+
+        lanesSnap.forEach((ln) => {
+          ln.el.classList.toggle("drop-hover", ln === bestLane);
+          ln.tiles.forEach((t) => {
+            t.el.classList.remove("dc-tile-shift-l", "dc-tile-shift-r");
+          });
+        });
+
+        // Update destination badge on floating ghost
+        if (ghostPill) {
+          ghostPill.textContent = laneLabels[targetGroup] || "";
+          ghostPill.style.borderColor = laneColors[targetGroup] || accentCol;
+          ghostPill.style.color = laneColors[targetGroup] || "#fff";
+        }
+
+        // Smoothly part neighboring tiles around insertion slot & move glowing caret
+        otherTiles.forEach((t, idx) => {
+          if (idx === rank - 1) t.el.classList.add("dc-tile-shift-l");
+          if (idx === rank) t.el.classList.add("dc-tile-shift-r");
+        });
+
+        if (dropCaret && bestLane.tilesWrap) {
+          dropCaret.style.setProperty("--caret-col", laneColors[targetGroup] || accentCol);
+          if (otherTiles.length === 0) {
+            bestLane.tilesWrap.prepend(dropCaret);
+          } else if (rank >= otherTiles.length) {
+            otherTiles[otherTiles.length - 1].el.after(dropCaret);
+          } else {
+            otherTiles[rank].el.before(dropCaret);
+          }
+        }
       };
 
       const startDrag = (ev) => {
         active = true;
         state.isDraggingBlock = true;
         document.body.classList.add("chain-dragging");
-        tilesSnap = Array.from(strip.querySelectorAll(".block-tile")).map((el, idx) => ({
-          el,
-          idx,
-          rect: el.getBoundingClientRect(),
-        }));
+        if (isDual) {
+          lanesSnap = Array.from(strip.querySelectorAll(".dc-lane")).map((el) => ({
+            el,
+            tilesWrap: el.querySelector(".dc-lane-tiles"),
+            group: Number(el.dataset.dcGroup),
+            rect: el.getBoundingClientRect(),
+            tiles: Array.from(el.querySelectorAll(".block-tile")).map((tel) => ({
+              el: tel,
+              modIdx: Number(tel.dataset.modIdx),
+              rect: tel.getBoundingClientRect(),
+            })),
+          }));
+          dropCaret = document.createElement("div");
+          dropCaret.className = "dc-drop-caret";
+        } else {
+          tilesSnap = Array.from(strip.querySelectorAll(".block-tile")).map((el, idx) => ({
+            el,
+            idx,
+            rect: el.getBoundingClientRect(),
+          }));
+        }
 
         tile.style.setProperty("--dc", accentCol);
         tile.classList.add("drag-origin");
@@ -940,25 +1088,35 @@ function renderChain(p, dc) {
         ghost.className = "chain-drag-ghost";
         ghost.style.setProperty("--dc", accentCol);
         ghost.innerHTML = window.PedalArt ? window.PedalArt.render({ ...ef, enabled: true }, pedalArtMode()) : "";
+        if (isDual) {
+          ghostPill = document.createElement("span");
+          ghostPill.className = "chain-drag-ghost-pill";
+          ghost.appendChild(ghostPill);
+        }
 
         document.body.appendChild(ghost);
-        updateGhostPos(ev.clientX, ev.clientY);
-        updateTarget(ev.clientX);
+        lastCx = prevCx = ev.clientX;
+        lastCy = ev.clientY;
+        applyGhostFrame();
+        if (isDual) updateTargetDual(ev.clientX, ev.clientY);
+        else updateTargetLinear(ev.clientX);
       };
 
       const onMove = (ev) => {
         const dx = ev.clientX - startX;
         const dy = ev.clientY - startY;
         if (!active) {
-          if (Math.hypot(dx, dy) < 7) return;
+          if (Math.hypot(dx, dy) < 5) return;
           startDrag(ev);
         }
         ev.preventDefault();
-        updateGhostPos(ev.clientX, ev.clientY);
-        updateTarget(ev.clientX);
+        scheduleGhost(ev.clientX, ev.clientY);
+        if (isDual) updateTargetDual(ev.clientX, ev.clientY);
+        else updateTargetLinear(ev.clientX);
       };
 
       const cleanup = () => {
+        if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
         state.isDraggingBlock = false;
         window.removeEventListener("pointermove", onMove);
         window.removeEventListener("pointerup", onUp);
@@ -966,18 +1124,40 @@ function renderChain(p, dc) {
         document.body.classList.remove("chain-dragging");
         tile.classList.remove("drag-origin");
         strip.querySelectorAll(".block-tile").forEach((t) => {
-          t.classList.remove("drag-shift-left", "drag-shift-right", "drag-drop-before", "drag-drop-after");
+          t.classList.remove("drag-shift-left", "drag-shift-right", "drag-drop-before", "drag-drop-after", "dc-tile-shift-l", "dc-tile-shift-r");
         });
-        if (ghost) { ghost.remove(); ghost = null; }
+        strip.querySelectorAll(".dc-lane").forEach((l) => l.classList.remove("drop-hover"));
+        if (dropCaret) { dropCaret.remove(); dropCaret = null; }
+        if (ghost) { ghost.remove(); ghost = null; ghostPill = null; }
       };
 
       const onUp = () => {
         const wasActive = active;
         const dropIdx = targetIdx;
+        const dropG = targetGroup;
+        const dropR = targetRank;
         cleanup();
         if (!wasActive) return;
         suppressClickUntil = Date.now() + 260;
-        if (dropIdx !== pos) {
+        if (isDual && dropG !== null && dropG >= 0 && dropG <= 3) {
+          const groups = [
+            order.slice(0, dc.start),
+            order.slice(dc.start, dc.split),
+            order.slice(dc.split, dc.end),
+            order.slice(dc.end),
+          ];
+          const srcArr = groups[groupIdx];
+          const srcPos = srcArr.indexOf(modIdx);
+          if (srcPos !== -1) srcArr.splice(srcPos, 1);
+          const dstArr = groups[dropG];
+          const clampedRank = Math.max(0, Math.min(dstArr.length, dropR ?? dstArr.length));
+          dstArr.splice(clampedRank, 0, modIdx);
+          const nextOrder = [...groups[0], ...groups[1], ...groups[2], ...groups[3]];
+          const nextStart = groups[0].length;
+          const nextSplit = nextStart + groups[1].length;
+          const nextEnd = nextSplit + groups[2].length;
+          commitDualMove(nextOrder, nextStart, nextSplit, nextEnd);
+        } else if (!isDual && dropIdx !== pos) {
           const nextOrder = [...order];
           const [moved] = nextOrder.splice(pos, 1);
           nextOrder.splice(dropIdx, 0, moved);
@@ -995,7 +1175,166 @@ function renderChain(p, dc) {
       window.addEventListener("pointercancel", onCancel);
     });
 
-    strip.appendChild(tile);
+    return tile;
+  }
+
+  if (!isDual) {
+    order.forEach((modIdx, pos) => strip.appendChild(makePedalTile(modIdx, pos)));
+    requestAnimationFrame(positionInspectorPointer);
+    return;
+  }
+
+  /* ==================== TRUE 2-RAIL PARALLEL DUAL CHAIN VIEW ==================== */
+  const fxSrc = (state.dcFxDirty && state.dcFxPreview)
+    ? state.dcFxPreview
+    : (dc.chainFx || { enabled: false, mode: "off", sendGroup: 2, sendRank: 0, returnGroup: 2, returnRank: 0 });
+  const fxMode = fxSrc.enabled ? (fxSrc.mode || "series") : (fxSrc.mode || "off");
+  const fxOn = fxMode !== "off";
+  const fxSendG = Number(fxSrc.sendGroup ?? 2);
+  const fxSendR = Number(fxSrc.sendRank ?? 0);
+  const fxRetG = Number(fxSrc.returnGroup ?? 2);
+  const fxRetR = Number(fxSrc.returnRank ?? 0);
+
+  const groups = [
+    order.slice(0, dc.start),
+    order.slice(dc.start, dc.split),
+    order.slice(dc.split, dc.end),
+    order.slice(dc.end),
+  ];
+  const baseOffsets = [0, dc.start, dc.split, dc.end];
+
+  function buildLane(groupIdx, cssCls, badgeHtml, metaHtml, emptyText) {
+    const lane = document.createElement("div");
+    lane.className = `dc-lane ${cssCls}`;
+    lane.dataset.dcGroup = String(groupIdx);
+
+    const head = document.createElement("div");
+    head.className = "dc-lane-head";
+    head.innerHTML = `<span class="dc-lane-badge">${badgeHtml}</span><span class="dc-lane-meta">${metaHtml}</span>`;
+    lane.appendChild(head);
+
+    const tilesWrap = document.createElement("div");
+    tilesWrap.className = "dc-lane-tiles";
+
+    const items = groups[groupIdx];
+    const injectPinsAt = (rank) => {
+      if (!fxOn) return;
+      if (fxSendG === groupIdx && fxSendR === rank) {
+        const pin = document.createElement("span");
+        pin.className = "dc-fx-pin send";
+        pin.title = "Salida del FX Loop físico (SEND)";
+        pin.innerHTML = "<span>↑</span><span>SND</span>";
+        tilesWrap.appendChild(pin);
+      }
+      if (fxRetG === groupIdx && fxRetR === rank) {
+        const pin = document.createElement("span");
+        pin.className = "dc-fx-pin ret";
+        pin.title = "Retorno del FX Loop físico (RETURN)";
+        pin.innerHTML = "<span>↓</span><span>RET</span>";
+        tilesWrap.appendChild(pin);
+      }
+    };
+
+    if (items.length === 0) {
+      injectPinsAt(0);
+      const empty = document.createElement("div");
+      empty.className = "dc-lane-empty";
+      empty.textContent = emptyText;
+      tilesWrap.appendChild(empty);
+    } else {
+      for (let r = 0; r < items.length; r++) {
+        injectPinsAt(r);
+        const modIdx = items[r];
+        tilesWrap.appendChild(makePedalTile(modIdx, baseOffsets[groupIdx] + r, groupIdx, r));
+      }
+      injectPinsAt(items.length);
+    }
+    lane.appendChild(tilesWrap);
+    return lane;
+  }
+
+  const panA = Math.round(Number(dc.panA || 0));
+  const panB = Math.round(Number(dc.panB || 0));
+  const stereoActive = panA !== 0 || panB !== 0;
+
+  // Lane 0: PRE / Entrada
+  const lanePre = buildLane(
+    0,
+    "lane-pre",
+    "ENTRADA",
+    `<button type="button" class="dc-lane-io-btn" data-quick-io="in" title="Ajustes de Entrada (Input Level / Mode / USB Rec)">IN ${uiIco("gear")}</button>`,
+    "Arrastrá acá"
+  );
+  lanePre.querySelector("[data-quick-io='in']")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    openIoPopover("in", e.currentTarget, { x: e.clientX, y: e.clientY });
+  });
+
+  // Y-Split SVG
+  const splitConn = document.createElement("div");
+  splitConn.className = "dc-y-connector";
+  splitConn.innerHTML = `
+    <svg viewBox="0 0 36 220" preserveAspectRatio="none" aria-hidden="true">
+      <path d="M 0 110 C 18 110, 18 52, 36 52" fill="none" stroke="rgba(56,189,248,0.85)" stroke-width="2.6"/>
+      <path d="M 0 110 C 18 110, 18 168, 36 168" fill="none" stroke="rgba(244,63,94,0.85)" stroke-width="2.6"/>
+    </svg>
+    <button type="button" class="dc-y-pill" data-open-dual="1" title="Abrir Mixer de Dual Chain">SPLIT</button>
+  `;
+
+  // Parallel Stack: Lane 1 (A) + Lane 2 (B)
+  const parallelStack = document.createElement("div");
+  parallelStack.className = "dc-parallel-stack";
+  const laneA = buildLane(
+    1,
+    "lane-a",
+    "CADENA A",
+    `<button type="button" class="dc-lane-pan-pill" data-open-dual="1" title="Ajustar Pan Cadena A">PAN ${formatBranchPan(panA)}</button>`,
+    "Arrastrá pedales a Cadena A"
+  );
+  const laneB = buildLane(
+    2,
+    "lane-b",
+    "CADENA B",
+    `<button type="button" class="dc-lane-pan-pill" data-open-dual="1" title="Ajustar Pan Cadena B">PAN ${formatBranchPan(panB)}</button>${dc.inverted ? '<span class="dc-lane-phase-pill" title="Fase B invertida">Ø</span>' : ""}`,
+    "Arrastrá pedales a Cadena B"
+  );
+  parallelStack.appendChild(laneA);
+  parallelStack.appendChild(laneB);
+
+  // Y-Merge SVG
+  const mergeConn = document.createElement("div");
+  mergeConn.className = "dc-y-connector";
+  mergeConn.innerHTML = `
+    <svg viewBox="0 0 36 220" preserveAspectRatio="none" aria-hidden="true">
+      <path d="M 0 52 C 18 52, 18 110, 36 110" fill="none" stroke="rgba(56,189,248,0.85)" stroke-width="2.6"/>
+      <path d="M 0 168 C 18 168, 18 110, 36 110" fill="none" stroke="rgba(244,63,94,0.85)" stroke-width="2.6"/>
+    </svg>
+    <button type="button" class="dc-y-pill" data-open-dual="1" title="Ajustar Balance A / B">${Math.round(dc.blend ?? 50)}%</button>
+  `;
+
+  // Lane 3: POST / Salida
+  const lanePost = buildLane(
+    3,
+    "lane-post",
+    "SALIDA",
+    `${stereoActive ? '<button type="button" class="dc-lane-pan-pill" data-open-dual="1" title="Usá un bloque estéreo acá para mantener el Pan A/B">L/R</button>' : ""}<button type="button" class="dc-lane-io-btn" data-quick-io="out" title="Ajustes de Salida (Master Vol / Preset Vol / No CAB / USB Monitor)">OUT ${uiIco("gear")}</button>`,
+    "Arrastrá acá"
+  );
+  lanePost.querySelector("[data-quick-io='out']")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    openIoPopover("out", e.currentTarget, { x: e.clientX, y: e.clientY });
+  });
+
+  strip.appendChild(lanePre);
+  strip.appendChild(splitConn);
+  strip.appendChild(parallelStack);
+  strip.appendChild(mergeConn);
+  strip.appendChild(lanePost);
+  strip.querySelectorAll("[data-open-dual]").forEach((btn) => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      toggleDualPopover(e.currentTarget, true);
+    });
   });
   requestAnimationFrame(positionInspectorPointer);
 }
@@ -1131,10 +1470,115 @@ function renderBlockPickerBody() {
   if (activeEl && !q) activeEl.scrollIntoView({ block: "center" });
 }
 
+function formatBranchPan(val) {
+  const n = Math.round(Number(val) || 0);
+  if (n === 0) return "C";
+  return n < 0 ? `L${Math.abs(n)}` : `R${n}`;
+}
+
+function chainFxGroupLen(group, start, split, end) {
+  if (group === 0) return start;
+  if (group === 1) return Math.max(0, split - start);
+  if (group === 2) return Math.max(0, end - split);
+  if (group === 3) return Math.max(0, 11 - end);
+  return 0;
+}
+
+function chainFxValidPair(sg, sr, rg, rr) {
+  if (sg < 0 || sg > 3 || rg < 0 || rg > 3) return false;
+  const s = (sg << 4) | (sr & 0x0f);
+  const r = (rg << 4) | (rr & 0x0f);
+  return sg === rg ? s <= r : (sg !== 3 && rg !== 0);
+}
+
+function populateChainFxRankSelect(sel, group, start, split, end, desiredRank, preset = null) {
+  if (!sel) return;
+  const len = chainFxGroupLen(group, start, split, end);
+  const clamped = Math.max(0, Math.min(len, Number(desiredRank) || 0));
+  const p = preset || state.device?.preset;
+  const base = group === 0 ? 0 : (group === 1 ? start : (group === 2 ? split : end));
+  const chain = p?.chain || [];
+  const effects = p?.effects || [];
+  const labelAt = (idx) => {
+    const m = chain[base + idx];
+    const ef = effects[m];
+    return ef ? ef.familyName : `#${idx + 1}`;
+  };
+  sel.innerHTML = "";
+  for (let i = 0; i <= len; i++) {
+    const opt = document.createElement("option");
+    opt.value = String(i);
+    if (len === 0) opt.textContent = "En esta rama (vacía)";
+    else if (i === 0) opt.textContent = `Al inicio (antes de ${labelAt(0)})`;
+    else if (i === len) opt.textContent = `Al final (después de ${labelAt(len - 1)})`;
+    else opt.textContent = `Entre ${labelAt(i - 1)} y ${labelAt(i)}`;
+    sel.appendChild(opt);
+  }
+  sel.value = String(clamped);
+}
+
+function updateChainFxUiState(start, split, end, dcEnabled) {
+  const modeEl = $("dcFxMode");
+  const sgEl = $("dcFxSendGroup");
+  const srEl = $("dcFxSendRank");
+  const rgEl = $("dcFxRetGroup");
+  const rrEl = $("dcFxRetRank");
+  const hintEl = $("dcFxHint");
+  const applyBtn = $("btnApplyChainFx");
+  if (!modeEl || !sgEl || !srEl || !rgEl || !rrEl) return;
+
+  const mode = modeEl.value || "off";
+  const isOn = mode !== "off";
+  const sg = Number(sgEl.value);
+  const rg = Number(rgEl.value);
+  populateChainFxRankSelect(srEl, sg, start, split, end, srEl.value);
+  populateChainFxRankSelect(rrEl, rg, start, split, end, rrEl.value);
+  const sr = Number(srEl.value);
+  const rr = Number(rrEl.value);
+
+  document.querySelectorAll(".dc-fx-seg-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.fxmode === mode);
+    b.disabled = !dcEnabled;
+  });
+  $("dcFxPlaces")?.classList.toggle("disabled", !dcEnabled || !isOn);
+  sgEl.disabled = !dcEnabled || !isOn;
+  srEl.disabled = !dcEnabled || !isOn;
+  rgEl.disabled = !dcEnabled || !isOn;
+  rrEl.disabled = !dcEnabled || !isOn;
+  modeEl.disabled = !dcEnabled;
+
+  if (!dcEnabled) {
+    if (hintEl) hintEl.textContent = "Activá Dual Chain arriba para combinar tus 2 cadenas con el FX Loop físico.";
+    if (applyBtn) applyBtn.disabled = true;
+    return;
+  }
+  if (!isOn) {
+    if (hintEl) hintEl.textContent = "Solo Dual Chain (el FX Loop externo queda desactivado).";
+    if (applyBtn) {
+      applyBtn.disabled = false;
+      applyBtn.classList.remove("btn-fx-dirty");
+    }
+    return;
+  }
+  const valid = chainFxValidPair(sg, sr, rg, rr);
+  if (applyBtn) {
+    applyBtn.disabled = !valid;
+    applyBtn.classList.toggle("btn-fx-dirty", !!(valid && state.dcFxDirty));
+  }
+  if (hintEl) {
+    const names = ["Entrada", "Cadena A", "Cadena B", "Salida"];
+    hintEl.textContent = valid
+      ? `↑ SEND en ${names[sg]} → ↓ RETURN en ${names[rg]} (${mode === "series" ? "En Serie" : "En Paralelo"}).${state.dcFxDirty ? " Tocá «Aplicar CHAIN + FX Loop» para grabarlo en la GP-200." : " Activo en la GP-200."}`
+      : "Orden inválido: ↑ SEND tiene que ir antes o en el mismo lugar que ↓ RETURN (nunca Salida → Entrada).";
+  }
+}
+
 function renderDualChain(dc, preset = null) {
   if (!dc) return;
+  const fx = dc.chainFx || { enabled: false, mode: "off", sendGroup: 2, sendRank: 0, returnGroup: 2, returnRank: 0 };
   $("dcIndicatorDot").classList.toggle("on", !!dc.enabled);
-  $("dualChainBadge").textContent = dc.enabled ? `ON (${dc.start}|${dc.split}|${dc.end})` : "OFF";
+  const fxTag = dc.enabled && fx.enabled ? (fx.mode === "series" ? " + FX" : " + FX PAR") : "";
+  $("dualChainBadge").textContent = dc.enabled ? `ON${fxTag}` : "OFF";
   $("dcEnabled").checked = dc.enabled;
   $("dcStart").value = dc.start;
   $("dcSplit").value = dc.split;
@@ -1144,6 +1588,52 @@ function renderDualChain(dc, preset = null) {
   $("dcAlign").value = dc.align;
   $("dcAlignVal").textContent = dc.align;
   $("dcInvert").checked = dc.inverted;
+  $("btnDcInvertPill")?.classList.toggle("on", !!dc.inverted);
+  $("dcMixerGrid")?.classList.toggle("disabled", !dc.enabled);
+  $("dcQuickTip").innerHTML = dc.enabled
+    ? "Arrastrá cualquier pedal arriba entre <strong>Entrada</strong>, <strong>Cadena A</strong>, <strong>Cadena B</strong> y <strong>Salida</strong>."
+    : "Activá el interruptor para dividir tu pedalera en dos cadenas paralelas <strong>A</strong> y <strong>B</strong>.";
+
+  // Mod 0.8: Pan A / Pan B
+  const panA = Math.max(-100, Math.min(100, Math.round(Number(dc.panA || 0))));
+  const panB = Math.max(-100, Math.min(100, Math.round(Number(dc.panB || 0))));
+  const panSupported = dc.branchPanSupported !== false;
+  const panCanEdit = !!dc.enabled && panSupported;
+  if ($("dcPanA")) {
+    $("dcPanA").value = panA;
+    $("dcPanA").disabled = !panCanEdit;
+    $("dcPanAVal").textContent = formatBranchPan(panA);
+    $("dcPanAVal").disabled = !panCanEdit;
+  }
+  if ($("dcPanB")) {
+    $("dcPanB").value = panB;
+    $("dcPanB").disabled = !panCanEdit;
+    $("dcPanBVal").textContent = formatBranchPan(panB);
+    $("dcPanBVal").disabled = !panCanEdit;
+  }
+  document.querySelectorAll(".dc-pan-card").forEach((c) => {
+    c.classList.toggle("disabled", !panCanEdit);
+    c.title = !panSupported
+      ? "Requiere Goaltoday Custom Firmware v0.8+"
+      : (!dc.enabled ? "Activá Dual Chain para ajustar Pan A / Pan B" : "");
+  });
+  if ($("dcPanStereoTip")) {
+    $("dcPanStereoTip").classList.toggle("hidden", !(dc.enabled && (panA !== 0 || panB !== 0)));
+  }
+
+  // Mod 0.8: CHAIN + FX Loop (skip clobbering while user is actively editing endpoints)
+  if ($("dcFxMode") && !state.dcFxDirty) {
+    $("dcFxMode").value = fx.enabled ? fx.mode : "off";
+    $("dcFxSendGroup").value = String(fx.sendGroup ?? 2);
+    $("dcFxRetGroup").value = String(fx.returnGroup ?? 2);
+    populateChainFxRankSelect($("dcFxSendRank"), Number(fx.sendGroup ?? 2), dc.start, dc.split, dc.end, fx.sendRank ?? 0, preset);
+    populateChainFxRankSelect($("dcFxRetRank"), Number(fx.returnGroup ?? 2), dc.start, dc.split, dc.end, fx.returnRank ?? 0, preset);
+    if ($("dcFxBadge")) {
+      $("dcFxBadge").textContent = fx.enabled ? (fx.mode === "series" ? "SERIE" : "PARALELO") : "OFF";
+    }
+    updateChainFxUiState(dc.start, dc.split, dc.end, !!dc.enabled);
+  }
+
   renderDualVisualMap(preset || state.device?.preset, dc);
 }
 
@@ -1154,6 +1644,22 @@ function renderDualVisualMap(p, dc) {
   const start = dc ? Number(dc.start) : Number($("dcStart").value);
   const split = dc ? Number(dc.split) : Number($("dcSplit").value);
   const end = dc ? Number(dc.end) : Number($("dcEnd").value);
+  const fxMode = $("dcFxMode") ? $("dcFxMode").value : (dc?.chainFx?.mode || "off");
+  const fxOn = enabled && fxMode !== "off";
+  const sg = $("dcFxSendGroup") ? Number($("dcFxSendGroup").value) : (dc?.chainFx?.sendGroup ?? 2);
+  const sr = $("dcFxSendRank") ? Number($("dcFxSendRank").value) : (dc?.chainFx?.sendRank ?? 0);
+  const rg = $("dcFxRetGroup") ? Number($("dcFxRetGroup").value) : (dc?.chainFx?.returnGroup ?? 2);
+  const rr = $("dcFxRetRank") ? Number($("dcFxRetRank").value) : (dc?.chainFx?.returnRank ?? 0);
+
+  function endpointSlotIndex(group, rank) {
+    const base = group === 0 ? 0 : (group === 1 ? start : (group === 2 ? split : end));
+    const len = chainFxGroupLen(group, start, split, end);
+    if (len === 0) return Math.min(10, Math.max(0, base > 0 ? base - 1 : 0));
+    return Math.min(10, base + Math.min(rank, len - 1));
+  }
+  const sendIdx = fxOn ? endpointSlotIndex(sg, sr) : -1;
+  const retIdx = fxOn ? endpointSlotIndex(rg, rr) : -1;
+
   wrap.innerHTML = "";
   (p.chain || []).forEach((modIdx, pos) => {
     const ef = p.effects[modIdx];
@@ -1165,12 +1671,16 @@ function renderDualVisualMap(p, dc) {
       else if (pos >= split && pos < end) { cls = "path-b"; tag = "PATH B"; }
       else tag = "POST";
     }
+    const markers = [];
+    if (pos === sendIdx) markers.push('<span class="dc-map-marker send">↑ SEND</span>');
+    if (pos === retIdx) markers.push('<span class="dc-map-marker ret">↓ RET</span>');
     const node = document.createElement("div");
     node.className = "dc-map-node " + cls;
     node.innerHTML = `
       <span class="dc-map-tag">${tag}</span>
       <strong>${escHtml(ef.familyName)}</strong>
       <span>#${pos}</span>
+      ${markers.join("")}
     `;
     wrap.appendChild(node);
   });
@@ -2220,7 +2730,10 @@ function renderGlobalSettings() {
     });
   }
 
-  // 2. Grouped global settings lists
+  // 2. Grouped global settings lists + Master Volume in I/O
+  const masterVal = Math.round(s.eqMap?.[30] ?? 100);
+  if ($("gMasterVolSlider")) $("gMasterVolSlider").value = String(masterVal);
+  if ($("gMasterVolVal")) $("gMasterVolVal").textContent = `${masterVal}%`;
   renderSettingGroup("settingsIoList", s.globals.filter((g) => g.group === "io"));
   renderSettingGroup("settingsUsbList", s.globals.filter((g) => g.group === "usb"));
   renderSettingGroup("settingsMidiList", s.globals.filter((g) => g.group === "midi"));
@@ -2233,6 +2746,13 @@ function renderGlobalSettings() {
   });
   renderSettingGroup("settingsExtList", extItems);
 
+  // 2b. Live MIDI warning if MIDI In Source === 0 (DIN Only)
+  const warnEl = $("gLiveMidiWarn");
+  if (warnEl) warnEl.classList.toggle("hidden", (s.globalsMap[14] ?? 2) !== 0);
+
+  // 2c. System & Diagnostics card
+  renderGlobalSystemInfo(s);
+
   // 3. Global EQ
   $("gEqToggle").checked = (s.globalsMap[30] ?? 0) !== 0;
   renderGlobalEq(s);
@@ -2242,6 +2762,40 @@ function renderGlobalSettings() {
 
   // 5. Drum Machine
   renderDrum(s);
+}
+
+function renderGlobalSystemInfo(s) {
+  const grid = $("gSystemInfoGrid");
+  const capsEl = $("gSystemCaps");
+  if (!grid || !capsEl) return;
+  const sys = s.system || {};
+  const dispChoices = ["Footswitch", "Patch", "Signal Chain"];
+  const midiInChoices = ["DIN Only", "USB Only", "Mixed"];
+  const tiles = [
+    ["Puerto USB-MIDI", sys.devPath || state.device?.devPath || "Desconectado"],
+    ["Firmware Detectado", sys.firmwareMode || (s.scenesSupported ? "Mod Goaltoday (MX42)" : "Stock Valeton")],
+    ["Auto CAB Match", (s.globalsMap?.[36] ?? 0) ? "Activado (ON)" : "Desactivado (OFF)"],
+    ["Pantalla Principal", dispChoices[s.globalsMap?.[40] ?? 0] || "Footswitch"],
+    ["Entrada MIDI", midiInChoices[s.globalsMap?.[14] ?? 2] || "Mixed"],
+    ["Global EQ", (s.globalsMap?.[30] ?? 0) ? "Activado (ON)" : "Bypass (OFF)"],
+  ];
+  grid.innerHTML = tiles.map(([k, v]) => `<div class="sys-info-tile"><span>${escHtml(k)}</span><strong>${escHtml(v)}</strong></div>`).join("");
+
+  const caps = Array.isArray(sys.capabilities) ? sys.capabilities : [];
+  if (!caps.length) {
+    capsEl.innerHTML = `<span class="hint">Firmware Stock estándar (sin extensiones MX42 activas).</span>`;
+  } else {
+    capsEl.innerHTML = caps.map((c) => `<span class="sys-cap-pill">${escHtml(c)}</span>`).join("");
+  }
+}
+
+async function sendLiveMidiCc(cc, value, label = "") {
+  try {
+    await api("/api/midi/cc", { method: "POST", body: { cc: Number(cc), value: Number(value) } });
+    if (label) toast(`${label} (CC ${cc} = ${value})`, "ok");
+  } catch (err) {
+    toast(err.message, "error");
+  }
 }
 
 function renderSettingGroup(containerId, items) {
@@ -2457,13 +3011,51 @@ function drawEqSvg(eqMap) {
 
 function renderMidiCcTable(rows, query = "") {
   const body = $("midiCcBody");
+  if (!body) return;
   body.innerHTML = "";
   const q = query.trim().toLowerCase();
   rows
     .filter((r) => !q || String(r.Controller).includes(q) || String(r.Meaning || "").toLowerCase().includes(q))
     .forEach((r) => {
+      const cc = Number(r.Controller);
+      const meaning = String(r.Meaning || "");
+      const range = String(r.Range || "");
+      const isToggle = /0-63/i.test(meaning) && /64-127/i.test(meaning);
+      const canTrigger = cc !== 0 && cc !== 73 && cc !== 74;
       const tr = document.createElement("tr");
-      tr.innerHTML = `<td>CC ${r.Controller}</td><td>${r.Range || ""}</td><td>${r.Meaning || ""}</td>`;
+      tr.innerHTML = `
+        <td>CC ${cc}</td>
+        <td>${escHtml(range)}</td>
+        <td>${escHtml(meaning)}</td>
+        <td style="text-align:right;white-space:nowrap;"></td>
+      `;
+      const actTd = tr.lastElementChild;
+      if (canTrigger && isToggle) {
+        const bOn = document.createElement("button");
+        bOn.type = "button";
+        bOn.className = "btn btn-ghost btn-sm";
+        bOn.style.padding = "3px 7px";
+        bOn.textContent = "ON";
+        bOn.addEventListener("click", () => sendLiveMidiCc(cc, 127, `CC ${cc} ON`));
+        const bOff = document.createElement("button");
+        bOff.type = "button";
+        bOff.className = "btn btn-ghost btn-sm";
+        bOff.style.padding = "3px 7px";
+        bOff.style.marginLeft = "4px";
+        bOff.textContent = "OFF";
+        bOff.addEventListener("click", () => sendLiveMidiCc(cc, 0, `CC ${cc} OFF`));
+        actTd.appendChild(bOn);
+        actTd.appendChild(bOff);
+      } else if (canTrigger) {
+        const val = /0-100/.test(range) ? 50 : 127;
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "btn btn-ghost btn-sm";
+        b.style.padding = "3px 8px";
+        b.textContent = "Enviar";
+        b.addEventListener("click", () => sendLiveMidiCc(cc, val, `CC ${cc}`));
+        actTd.appendChild(b);
+      }
       body.appendChild(tr);
     });
 }
@@ -2518,6 +3110,27 @@ async function loadNamSlots() {
   }
 }
 
+function syncNamSlotToolbar() {
+  const sel = $("namSlotSelect");
+  const idx = Number(sel?.value ?? 0);
+  const slotObj = state.namSlots.find((s) => s.index === idx);
+  const renameIn = $("namRenameInput");
+  const renameBtn = $("btnRenameNamSlot");
+  const exportBtn = $("btnExportNamSlot");
+  if (renameIn && slotObj) {
+    renameIn.value = slotObj.name || "";
+  }
+  if (renameBtn) {
+    renameBtn.disabled = !slotObj || !slotObj.used || !slotObj.canLoad;
+    renameBtn.title = !slotObj
+      ? ""
+      : (!slotObj.used ? "Slot vacío" : (!slotObj.canLoad ? `Bloqueado: ${slotObj.reason}` : "Renombrar este slot NAM en la GP-200"));
+  }
+  if (exportBtn) {
+    exportBtn.disabled = !slotObj || !slotObj.used;
+  }
+}
+
 function renderNamGrid() {
   const grid = $("namGrid");
   const sel = $("namSlotSelect");
@@ -2529,24 +3142,56 @@ function renderNamGrid() {
     const o = document.createElement("option");
     o.value = s.index;
     o.textContent = `${s.slotLabel} · ${s.name || "Vacío"}${s.canLoad ? "" : " (" + s.reason + ")"}`;
-    o.disabled = !s.canLoad;
     sel.appendChild(o);
 
     const card = document.createElement("div");
     card.className = "nam-slot" + (s.canLoad ? "" : " locked") + (String(s.index) === String(prevSel) ? " selected" : "");
     card.innerHTML = `
       <div class="nam-slot-num"><span>${s.slotLabel}</span><span>${s.canLoad ? "libre" : s.reason}</span></div>
-      <div class="nam-slot-name ${s.used ? "nam-slot-used" : ""}">${s.name || "— vacío —"}</div>
+      <div class="nam-slot-name ${s.used ? "nam-slot-used" : ""}">${escHtml(s.name || "— vacío —")}</div>
     `;
     card.addEventListener("click", () => {
-      if (!s.canLoad) return toast(`Slot ${s.slotLabel} bloqueado: ${s.reason}`, "error");
       sel.value = s.index;
       document.querySelectorAll(".nam-slot").forEach((c) => c.classList.remove("selected"));
       card.classList.add("selected");
+      syncNamSlotToolbar();
+      if (!s.canLoad) toast(`Slot ${s.slotLabel}: ${s.reason} (solo lectura / exportación)`, "ok");
     });
     grid.appendChild(card);
   });
   sel.value = prevSel;
+  syncNamSlotToolbar();
+}
+
+async function runBackupAllNams(triggerBtn) {
+  if (triggerBtn) triggerBtn.disabled = true;
+  if ($("namStatusBox")) {
+    $("namStatusBox").textContent = "Leyendo todos los modelos NAM instalados en la GP-200... Esperá unos segundos sin desconectar.";
+  }
+  toast("Leyendo NAMs desde la GP-200...");
+  try {
+    const res = await api("/api/nam/backup-all", { method: "POST", body: {} });
+    if (res.count === 0) {
+      if ($("namStatusBox")) $("namStatusBox").textContent = "No se encontraron modelos NAM cargados en la GP-200.";
+      toast("No hay NAMs instalados para respaldar", "error");
+      return;
+    }
+    if ($("namStatusBox")) {
+      $("namStatusBox").textContent = `¡Listo! ${res.count} NAMs respaldados en ${res.directory} y empaquetados en ${res.zipName}.`;
+    }
+    toast(`${res.count} NAMs respaldados (${res.zipName})`, "ok");
+    const a = document.createElement("a");
+    a.href = `/api/nam/backup-zip?name=${encodeURIComponent(res.zipName)}`;
+    a.download = res.zipName;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  } catch (err) {
+    if ($("namStatusBox")) $("namStatusBox").textContent = "Error: " + err.message;
+    toast(err.message, "error");
+  } finally {
+    if (triggerBtn) triggerBtn.disabled = false;
+  }
 }
 
 function fileToBase64(file) {
@@ -2879,7 +3524,7 @@ function openSmartUploadDestinationModal({ title, isIr, isA2Lite, gear, onSelect
         </div>
         <button type="button" class="btn btn-ghost btn-sm" id="btnCloseSmartDest">✕</button>
       </div>
-      ${!isIr && !isA2Lite ? `<div class="hint" style="margin-bottom:10px;padding:8px 10px;border-radius:10px;background:rgba(245,158,11,0.12);border:1px solid rgba(245,158,11,0.35);color:#fde68a;">⚠ El bloque <strong>NAM</strong> solo acepta <strong>NAM A2 Lite</strong>. Esta captura se convertirá automáticamente a <strong>SnapTone</strong>.</div>` : ""}
+      ${!isIr && !isA2Lite ? `<div class="hint" style="margin-bottom:10px;padding:8px 10px;border-radius:10px;background:rgba(245,158,11,0.12);border:1px solid rgba(245,158,11,0.35);color:#fde68a;">${uiIco("alert")} El bloque <strong>NAM</strong> solo acepta <strong>NAM A2 Lite</strong>. Esta captura se convertirá automáticamente a <strong>SnapTone</strong>.</div>` : ""}
       <div id="smartDestChoices" style="display:flex;flex-direction:column;gap:8px;margin-bottom:12px;"></div>
       <div class="row-gap" style="justify-content:space-between;align-items:center;">
         <label style="font-size:12px;color:var(--grey);">Slot destino:
@@ -3391,7 +4036,7 @@ async function triggerTapTempo() {
 
 let _pollHwInFlight = false;
 async function pollLiveHardwareOnce() {
-  if (_pollHwInFlight || !state.autoSync || document.hidden || state.isDraggingKnob || state.isDraggingBlock || state.device?.offlineMode) return;
+  if (_pollHwInFlight || !state.autoSync || document.hidden || state.isDraggingKnob || state.isDraggingBlock || state.dcBusy || state.dcFxDirty || state.device?.offlineMode) return;
   if (
     !$("patchModal").classList.contains("hidden") ||
     !$("appearanceModal").classList.contains("hidden") ||
@@ -3544,40 +4189,99 @@ function setAutoSync(enabled) {
   }
 }
 
-/* ==================== QUICK IN / OUT CABLE POPOVER & MOBILE REMOTE SYNC ==================== */
+/* ==================== QUICK IN / OUT CABLE POPOVER & DUAL CHAIN FLOATING POPOVER ==================== */
+function closeDualPopover() {
+  $("dualPanel")?.classList.add("hidden");
+  $("btnToggleDualPanel")?.classList.remove("open");
+  if (state.dcFxDirty) {
+    state.dcFxDirty = false;
+    state.dcFxPreview = null;
+    if (state.device?.dualChain) {
+      renderDualChain(state.device.dualChain, state.device.preset);
+      renderChain(state.device.preset, state.device.dualChain);
+    }
+  }
+}
+
+function toggleDualPopover(anchorEl = null, forceOpen = false) {
+  const panel = $("dualPanel");
+  if (!panel) return;
+  const wasOpen = !panel.classList.contains("hidden");
+  if (wasOpen && !forceOpen) {
+    closeDualPopover();
+    return;
+  }
+  closeIoPopover();
+  panel.classList.remove("hidden");
+  $("btnToggleDualPanel")?.classList.add("open");
+
+  const ref = (anchorEl && anchorEl.getBoundingClientRect().width > 0)
+    ? anchorEl
+    : $("btnToggleDualPanel");
+  const rect = ref ? ref.getBoundingClientRect() : { left: 20, right: window.innerWidth - 20, top: 80, bottom: 110 };
+  const panelW = Math.min(760, window.innerWidth - 24);
+  const panelH = Math.min(panel.scrollHeight || 420, window.innerHeight - 24);
+  let left = rect.right - panelW;
+  if (left < 12) left = Math.max(12, Math.min(window.innerWidth - panelW - 12, rect.left));
+  let top = rect.bottom + 8;
+  if (top + panelH > window.innerHeight - 12) {
+    top = Math.max(12, window.innerHeight - panelH - 12);
+  }
+  panel.style.left = `${Math.round(left)}px`;
+  panel.style.top = `${Math.round(top)}px`;
+}
+
 function closeIoPopover() {
   $("ioPopoverMenu")?.classList.add("hidden");
   $("btnCableIn")?.classList.remove("open");
   $("btnCableOut")?.classList.remove("open");
+  document.querySelectorAll("[data-quick-io].open").forEach((b) => b.classList.remove("open"));
 }
 
-async function openIoPopover(kind, anchorEl) {
+function positionIoPopover(menu, kind, anchorEl, clientPt = null) {
+  if (!menu) return;
+  const rect = anchorEl ? anchorEl.getBoundingClientRect() : null;
+  const hasRect = rect && (rect.width > 0 || rect.height > 0);
+  const ax = hasRect ? (kind === "in" ? rect.left : rect.right) : (clientPt?.x ?? 20);
+  const aTop = hasRect ? rect.top : (clientPt?.y ?? 80);
+  const aBottom = hasRect ? rect.bottom : (clientPt?.y ?? 80);
+
+  const menuW = Math.max(menu.offsetWidth || 0, Math.min(300, window.innerWidth - 24));
+  const menuH = Math.max(menu.offsetHeight || 0, 220);
+
+  let left = kind === "in" ? ax : ax - menuW;
+  left = Math.max(12, Math.min(window.innerWidth - menuW - 12, left));
+  let top = aBottom + 8;
+  if (top + menuH > window.innerHeight - 12) {
+    const above = aTop - menuH - 8;
+    top = above >= 12 ? above : Math.max(12, window.innerHeight - menuH - 12);
+  }
+  menu.style.left = `${Math.round(left)}px`;
+  menu.style.top = `${Math.round(top)}px`;
+}
+
+async function openIoPopover(kind, anchorEl, clientPt = null) {
   const menu = $("ioPopoverMenu");
   const body = $("ioPopBody");
   if (!menu || !body) return;
 
-  const isSame = !menu.classList.contains("hidden") && menu.dataset.kind === kind;
+  const isSame = !menu.classList.contains("hidden") && menu.dataset.kind === kind && menu._anchor === anchorEl;
   closeIoPopover();
   if (isSame) return;
 
+  closeDualPopover();
   menu.dataset.kind = kind;
+  menu._anchor = anchorEl;
   menu.classList.remove("hidden");
-  anchorEl.classList.add("open");
+  anchorEl?.classList.add("open");
   $("ioPopTitle").textContent = kind === "in" ? "ENTRADA · IN" : "SALIDA · OUT";
-
-  const rect = anchorEl.getBoundingClientRect();
-  const menuW = Math.min(295, window.innerWidth * 0.9);
-  let left = kind === "in" ? rect.left : rect.right - menuW;
-  left = Math.max(10, Math.min(window.innerWidth - menuW - 10, left));
-  let top = rect.bottom + 8;
-  if (top + 280 > window.innerHeight - 10) top = Math.max(10, rect.top - 260);
-  menu.style.left = `${Math.round(left)}px`;
-  menu.style.top = `${Math.round(top)}px`;
+  positionIoPopover(menu, kind, anchorEl, clientPt);
 
   if (!state.settings && state.device?.connected && !state.device?.offlineMode) {
     body.innerHTML = `<div class="hint">Leyendo niveles desde la GP-200...</div>`;
     try { state.settings = await api("/api/settings"); } catch (err) {
       body.innerHTML = `<div class="hint">Error: ${escHtml(err.message)}</div>`;
+      positionIoPopover(menu, kind, anchorEl, clientPt);
       return;
     }
   }
@@ -3659,6 +4363,7 @@ async function openIoPopover(kind, anchorEl) {
       body.appendChild(eqBtn);
     }
   }
+  requestAnimationFrame(() => positionIoPopover(menu, kind, anchorEl, clientPt));
 }
 
 function renderSelectedRemoteInterface() {
@@ -4013,33 +4718,268 @@ async function loadLocalFirmware() {
   try {
     const data = await api("/api/firmware/local");
     $("fwRootPath").textContent = data.rootDir;
-    const renderBins = (id, list, empty) => {
+    const renderBins = (id, list, empty, category) => {
       const el = $(id);
       el.innerHTML = "";
       if (!list.length) { el.innerHTML = `<div class="hint">${empty}</div>`; return; }
       list.forEach((b) => {
         const div = document.createElement("div");
         div.className = "fw-item";
-        div.innerHTML = `<div><strong>${escHtml(b.name)}</strong> <span class="badge">${(b.size / 1024 / 1024).toFixed(2)} MB</span><div class="hint">${escHtml(b.detected || "")}</div><div class="fw-meta">SHA-256: ${escHtml(b.sha256)}</div></div>`;
+        const isBin = String(b.name || "").toLowerCase().endsWith(".bin");
+        div.innerHTML = `
+          <div>
+            <strong>${escHtml(b.name)}</strong> <span class="badge">${(b.size / 1024 / 1024).toFixed(2)} MB</span>
+            <div class="hint">${escHtml(b.detected || "")}</div>
+            <div class="fw-meta">SHA-256: ${escHtml(b.sha256)}</div>
+          </div>
+          ${isBin ? `<button type="button" class="btn btn-accent btn-sm fw-load-flash-btn">${uiIco("bolt")} Cargar en flasher</button>` : ""}
+        `;
+        const loadBtn = div.querySelector(".fw-load-flash-btn");
+        if (loadBtn) {
+          loadBtn.addEventListener("click", () => inspectFirmwareForFlash({ category, filename: b.name }));
+        }
         el.appendChild(div);
       });
     };
-    renderBins("fwStockList", data.stock, "Todavía no guardaste tu firmware .bin Stock original acá.");
-    renderBins("fwModList", data.mod, "Todavía no guardaste ningún firmware .bin Mod acá.");
+    renderBins("fwStockList", data.stock, "Todavía no guardaste tu firmware .bin Stock original acá.", "stock");
+    renderBins("fwModList", data.mod, "Todavía no guardaste ningún firmware .bin Mod acá.", "mod");
 
     const pEl = $("fwPatchersList");
-    pEl.innerHTML = "";
-    if (!data.patchers.length) {
-      pEl.innerHTML = `<div class="hint">Sin patchers descargados todavía. Buscá actualizaciones arriba para bajar el último Custom0.7.x.html.</div>`;
-    } else {
-      data.patchers.forEach((p) => {
-        const div = document.createElement("div");
-        div.className = "fw-item";
-        div.innerHTML = `<div><strong>${escHtml(p.name)}</strong> <span class="badge">${(p.size / 1024 / 1024).toFixed(2)} MB</span><div class="fw-meta">${escHtml(p.path)}</div></div><a class="btn btn-primary btn-sm" href="/firmware/patcher/${encodeURIComponent(p.name)}" target="_blank">Abrir Patcher</a>`;
-        pEl.appendChild(div);
-      });
+    if (pEl) {
+      pEl.innerHTML = "";
+      if (!data.patchers.length) {
+        pEl.innerHTML = `<div class="hint">Sin patchers descargados todavía.</div>`;
+      } else {
+        data.patchers.forEach((p) => {
+          const div = document.createElement("div");
+          div.className = "fw-item";
+          div.innerHTML = `<div><strong>${escHtml(p.name)}</strong> <span class="badge">${(p.size / 1024 / 1024).toFixed(2)} MB</span><div class="fw-meta">${escHtml(p.path)}</div></div><a class="btn btn-primary btn-sm" href="/firmware/patcher/${encodeURIComponent(p.name)}" target="_blank">Abrir Patcher</a>`;
+          pEl.appendChild(div);
+        });
+      }
     }
   } catch (err) { toast(err.message, "error"); }
+}
+
+/* ==================== NATIVE LINUX FIRMWARE FLASHER ==================== */
+const fwFlasher = {
+  timer: null,
+  mode: "mod",      // "mod" (default auto) | "stock" (auto) | "manual" (.bin)
+  catalog: null,    // { latestMod, latestStock, cachedStock }
+  source: null,     // { filename, contentBase64 } or { category, filename }
+  summary: null,    // validated FRMW summary
+  lastStatus: null,
+  wasRunning: false,
+};
+
+function setFwFlashMode(mode) {
+  fwFlasher.mode = mode;
+  document.querySelectorAll(".fw-source-card").forEach((c) => {
+    c.classList.toggle("active", c.dataset.fwsrc === mode);
+  });
+  $("fwAutoModOpts")?.classList.toggle("hidden", mode !== "mod");
+  $("fwDropzone")?.classList.toggle("hidden", mode !== "manual");
+  if (mode !== "manual") $("fwInspectErr")?.classList.add("hidden");
+  updateFwFlashButtonState();
+}
+
+async function loadFwOnlineCatalog() {
+  try {
+    const cat = await api("/api/firmware/online-catalog");
+    fwFlasher.catalog = cat;
+    const modEl = $("fwOnlineModVer");
+    if (modEl) {
+      if (cat.latestMod?.name) {
+        const clean = cat.latestMod.name.replace(/\.html$/i, "");
+        modEl.textContent = clean;
+      } else {
+        modEl.textContent = "Sin conexión";
+      }
+    }
+    const stkEl = $("fwOnlineStockVer");
+    if (stkEl) {
+      if (cat.latestStock?.version) {
+        stkEl.textContent = cat.latestStock.version;
+      } else if (cat.cachedStock?.name) {
+        stkEl.textContent = "Local listo";
+      } else {
+        stkEl.textContent = "Sin conexión";
+      }
+    }
+    updateFwFlashButtonState();
+  } catch (_) {}
+}
+
+function updateFwFlashButtonState() {
+  const btn = $("btnFwStartFlash");
+  if (!btn) return;
+  const st = fwFlasher.lastStatus;
+  const usbBoot = !!st?.usb?.bootloaderReady;
+  const usbNormal = !!st?.usb?.normalReady;
+  const usbAny = usbBoot || usbNormal;
+  const running = !!st?.running;
+  const readyForMode = fwFlasher.mode === "manual" ? !!fwFlasher.summary : true;
+  btn.disabled = running || !usbAny || !readyForMode;
+  if (running) {
+    btn.innerHTML = `${uiIco("loader", "ui-ico-spin")} Actualizando...`;
+  } else if (fwFlasher.mode === "mod") {
+    const v = fwFlasher.catalog?.latestMod?.name ? fwFlasher.catalog.latestMod.name.replace(/\.html$/i, "") : "Mod";
+    btn.innerHTML = `${uiIco("bolt")} Actualizar a ${escHtml(v)}`;
+  } else if (fwFlasher.mode === "stock") {
+    const v = fwFlasher.catalog?.latestStock?.version || "Stock";
+    btn.innerHTML = `${uiIco("bolt")} Instalar Stock oficial (${escHtml(v)})`;
+  } else {
+    btn.innerHTML = `${uiIco("bolt")} Actualizar con .bin seleccionado`;
+  }
+  if ($("btnFwProbeBoot")) $("btnFwProbeBoot").disabled = running || !usbBoot;
+  if ($("btnFwCancelFlash")) $("btnFwCancelFlash").classList.toggle("hidden", !running);
+  if ($("btnFwReconnectEditor")) {
+    $("btnFwReconnectEditor").classList.toggle("hidden", !(st?.completed && !running));
+  }
+}
+
+function fmtEta(sec) {
+  if (sec === null || sec === undefined || !Number.isFinite(sec)) return "--";
+  const s = Math.max(0, Math.round(sec));
+  const m = Math.floor(s / 60);
+  const r = s % 60;
+  return m > 0 ? `${m}m ${String(r).padStart(2, "0")}s` : `${r}s`;
+}
+
+function friendlyFwPhase(st) {
+  switch (st.phase) {
+    case "downloading": return "Descargando y preparando firmware...";
+    case "preflight": return "Preparando imagen...";
+    case "entering_bootloader": return "Pasando la GP-200 a Modo Update...";
+    case "waiting_bootloader": return "Esperando Modo Update (84EF:002B)...";
+    case "identity": return "Verificando bootloader...";
+    case "section_setup": return st.sectionLabel || "Preparando sección...";
+    case "flashing": return st.sectionLabel || "Escribiendo firmware...";
+    case "finalizing": return "Verificando cierre...";
+    case "rebooting": return "Reiniciando GP-200...";
+    case "waiting_reboot": return "Esperando reinicio en Modo Normal...";
+    case "done": return "¡Actualización completada!";
+    case "error": return "Actualización detenida";
+    default: return "Listo";
+  }
+}
+
+function renderFwFlasherStatus(st) {
+  fwFlasher.lastStatus = st;
+  const usb = st?.usb || {};
+  const badge = $("fwUsbBadge");
+  const banner = $("fwUsbStatusText");
+  if (badge) {
+    badge.classList.remove("boot", "normal", "off");
+    if (usb.bootloaderReady) {
+      badge.classList.add("boot");
+      badge.textContent = "● MODO UPDATE";
+    } else if (usb.normalReady) {
+      badge.classList.add("normal");
+      badge.textContent = "● GP-200 CONECTADA";
+    } else {
+      badge.classList.add("off");
+      badge.textContent = usb.platformSupported === false ? "SOLO LINUX" : "DESCONECTADA";
+    }
+  }
+  if (banner) {
+    if (usb.bootloaderReady) {
+      banner.textContent = `GP-200 en Modo Update (${usb.vidPid}) · Lista para escribir firmware.`;
+    } else if (usb.normalReady) {
+      banner.textContent = `GP-200 conectada por USB (${usb.vidPid}) · Elegí un .bin y tocá «Actualizar Firmware».`;
+    } else {
+      banner.textContent = usb.message || "Conectá tu Valeton GP-200 por USB.";
+    }
+  }
+
+  const progWrap = $("fwProgressWrap");
+  if (progWrap) {
+    const showProg = !!(st.running || st.completed || st.error || st.totalBlocks > 0);
+    progWrap.classList.toggle("hidden", !showProg);
+    if (showProg) {
+      $("fwProgressSection").textContent = friendlyFwPhase(st);
+      const pct = Number(st.percent || 0);
+      $("fwProgressPct").textContent = `${pct.toFixed(pct === 100 || pct === 0 ? 0 : 1)}%`;
+      $("fwProgressFill").style.width = `${Math.max(0, Math.min(100, pct))}%`;
+      const rate = st.blocksPerSec ? ` · ${st.blocksPerSec} blk/s` : "";
+      $("fwProgressBlocks").textContent = st.totalBlocks > 0
+        ? `${Number(st.blocksSent || 0).toLocaleString()} / ${Number(st.totalBlocks || 0).toLocaleString()} bloques${rate}`
+        : (st.phase === "waiting_bootloader" ? "Esperando bootloader 84EF:002B..." : "Iniciando...");
+      $("fwProgressEta").textContent = st.completed ? "Completado ✓" : (st.etaSec != null ? `Restante: ${fmtEta(st.etaSec)}` : "");
+    }
+  }
+
+  const statusBox = $("fwFlashStatusBox");
+  if (statusBox && st.message) {
+    statusBox.textContent = st.message;
+  }
+
+  if (fwFlasher.wasRunning && !st.running) {
+    if (st.completed) toast("¡Firmware actualizado correctamente en la GP-200!", "ok");
+    else if (st.error) toast(st.error, "error");
+  }
+  fwFlasher.wasRunning = !!st.running;
+  updateFwFlashButtonState();
+}
+
+async function pollFwFlasherStatus() {
+  try {
+    const st = await api("/api/firmware/flasher/status");
+    renderFwFlasherStatus(st);
+    const delay = st.running ? 350 : 2000;
+    const fwTabActive = $("tab-firmware")?.classList.contains("active");
+    if (st.running || fwTabActive) {
+      clearTimeout(fwFlasher.timer);
+      fwFlasher.timer = setTimeout(pollFwFlasherStatus, delay);
+    }
+  } catch (_) {
+    if ($("tab-firmware")?.classList.contains("active")) {
+      clearTimeout(fwFlasher.timer);
+      fwFlasher.timer = setTimeout(pollFwFlasherStatus, 2500);
+    }
+  }
+}
+
+function startFwFlasherPoll() {
+  clearTimeout(fwFlasher.timer);
+  pollFwFlasherStatus();
+}
+
+async function inspectFirmwareForFlash(payload) {
+  setFwFlashMode("manual");
+  const dz = $("fwDropzone");
+  const errBox = $("fwInspectErr");
+  if (errBox) { errBox.classList.add("hidden"); errBox.textContent = ""; }
+  try {
+    const res = await api("/api/firmware/flasher/inspect", { method: "POST", body: payload });
+    fwFlasher.source = payload;
+    fwFlasher.summary = res;
+    if (dz) dz.classList.add("loaded");
+    $("fwDropEmpty")?.classList.add("hidden");
+    $("fwDropLoaded")?.classList.remove("hidden");
+    if ($("fwFileName")) $("fwFileName").textContent = res.filename;
+    if ($("fwFileVerBadge")) $("fwFileVerBadge").textContent = `${res.model} · ${res.versionPretty}`;
+    if ($("fwFileDesc")) $("fwFileDesc").textContent = res.detectedLabel;
+    if ($("fwFileMeta")) {
+      $("fwFileMeta").textContent =
+        `${(res.bytes / 1024 / 1024).toFixed(2)} MB · Checksum ${res.checksumByte} ✓ · ${Number(res.estimatedBlocks).toLocaleString()} bloques (~1m 45s) · SHA ${res.sha256.slice(0, 12)}…`;
+    }
+    $("fwLinuxFlasherCard")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    toast(`Listo para actualizar: ${res.filename}`, "ok");
+  } catch (err) {
+    fwFlasher.source = null;
+    fwFlasher.summary = null;
+    if (dz) dz.classList.remove("loaded");
+    $("fwDropEmpty")?.classList.remove("hidden");
+    $("fwDropLoaded")?.classList.add("hidden");
+    if (errBox) {
+      errBox.textContent = `✗ Archivo no válido: ${err.message}`;
+      errBox.classList.remove("hidden");
+    }
+    toast(err.message, "error");
+  } finally {
+    updateFwFlashButtonState();
+  }
 }
 
 async function checkFwUpdates() {
@@ -4105,7 +5045,11 @@ function switchTab(name) {
     loadUserIrs();
   }
   if (name === "library") loadOfflineLibrary();
-  if (name === "firmware") loadLocalFirmware();
+  if (name === "firmware") {
+    loadLocalFirmware();
+    loadFwOnlineCatalog();
+    startFwFlasherPoll();
+  }
   if (typeof window.__onPcTabSwitch === "function") window.__onPcTabSwitch(name);
 }
 
@@ -4200,13 +5144,17 @@ function wireEvents() {
   document.addEventListener("click", (e) => {
     if (!e.target.closest("#presetPicker")) closePresetPicker();
     if (!e.target.closest("#themePicker")) closeThemePicker();
-    if (!e.target.closest("#ioPopoverMenu") && !e.target.closest("#btnCableIn") && !e.target.closest("#btnCableOut")) closeIoPopover();
+    if (!e.target.closest("#ioPopoverMenu") && !e.target.closest("#btnCableIn") && !e.target.closest("#btnCableOut") && !e.target.closest("[data-quick-io]")) closeIoPopover();
+    if (!e.target.closest("#dualPanel") && !e.target.closest("#btnToggleDualPanel") && !e.target.closest("[data-open-dual]")) closeDualPopover();
     if (!e.target.closest("#blockPickerMenu") && !e.target.closest(".block-fam-btn") && !e.target.closest(".block-model-btn") && !e.target.closest("#inspFamilyPill") && !e.target.closest("#inspTitleBtn")) {
       closeBlockPicker();
     }
   });
-  $("btnCableIn").addEventListener("click", (e) => { e.stopPropagation(); openIoPopover("in", e.currentTarget); });
-  $("btnCableOut").addEventListener("click", (e) => { e.stopPropagation(); openIoPopover("out", e.currentTarget); });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape") { closeIoPopover(); closeDualPopover(); }
+  });
+  $("btnCableIn").addEventListener("click", (e) => { e.stopPropagation(); openIoPopover("in", e.currentTarget, { x: e.clientX, y: e.clientY }); });
+  $("btnCableOut").addEventListener("click", (e) => { e.stopPropagation(); openIoPopover("out", e.currentTarget, { x: e.clientX, y: e.clientY }); });
   $("btnCloseIoPop").addEventListener("click", closeIoPopover);
 
   /* Mobile Wi-Fi & Bluetooth PAN Remote Modal */
@@ -4439,9 +5387,16 @@ function wireEvents() {
     $("btnToggleDspDetail").textContent = panel.classList.contains("hidden") ? "▾" : "▴";
     requestAnimationFrame(positionInspectorPointer);
   });
-  $("btnToggleDualPanel").addEventListener("click", () => {
-    $("dualPanel").classList.toggle("hidden");
-    requestAnimationFrame(positionInspectorPointer);
+  if ($("dualPanel") && $("dualPanel").parentElement !== document.body) {
+    document.body.appendChild($("dualPanel"));
+  }
+  $("btnToggleDualPanel").addEventListener("click", (e) => {
+    e.stopPropagation();
+    toggleDualPopover(e.currentTarget);
+  });
+  $("btnCloseDualPanel")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    closeDualPopover();
   });
   const syncDcMapPreview = () => {
     let s = Math.max(0, Math.min(11, Number($("dcStart").value || 0)));
@@ -4472,27 +5427,272 @@ function wireEvents() {
       syncDcMapPreview();
     });
   });
-  ["dcEnabled", "dcStart", "dcSplit", "dcEnd"].forEach((id) => $(id).addEventListener("change", syncDcMapPreview));
-  $("dcBlend").addEventListener("input", (e) => ($("dcBlendVal").textContent = e.target.value));
-  $("dcAlign").addEventListener("input", (e) => ($("dcAlignVal").textContent = e.target.value));
-  $("btnApplyDualChain").addEventListener("click", async () => {
+  let _dcQueuePending = null;
+  let _dcQueueRunning = false;
+
+  async function flushDualChainQueue() {
+    if (_dcQueueRunning) return;
+    _dcQueueRunning = true;
+    state.dcBusy = true;
     try {
-      state.device = await api("/api/chain/dual", {
+      while (_dcQueuePending) {
+        const job = _dcQueuePending;
+        _dcQueuePending = null;
+        try {
+          const updated = await api("/api/chain/dual", { method: "POST", body: job.body });
+          state.device = updated;
+          rememberSnapshot(updated);
+          if (!_dcQueuePending) {
+            renderDualChain(updated.dualChain, updated.preset);
+            renderChain(updated.preset, updated.dualChain);
+            if (job.msg) toast(job.msg, "ok");
+          }
+        } catch (err) {
+          toast(err.message, "error");
+          if (state.device) renderAll();
+        }
+      }
+    } finally {
+      _dcQueueRunning = false;
+      state.dcBusy = false;
+    }
+  }
+
+  function commitDualChainNow(overrides = {}, msg = "Dual Chain actualizado") {
+    const body = {
+      enabled: $("dcEnabled").checked,
+      start: Number($("dcStart").value),
+      split: Number($("dcSplit").value),
+      end: Number($("dcEnd").value),
+      blend: Number($("dcBlend").value),
+      align: Number($("dcAlign").value),
+      inverted: $("dcInvert").checked,
+      ...overrides,
+    };
+    // Optimistic 0ms UI update for instant tactile feel
+    if (state.device?.dualChain) {
+      Object.assign(state.device.dualChain, {
+        enabled: !!body.enabled,
+        start: body.start,
+        split: body.split,
+        end: body.end,
+        blend: body.blend,
+        align: body.align,
+        inverted: !!body.inverted,
+      });
+      if (!body.enabled) {
+        state.dcFxDirty = false;
+        state.dcFxPreview = null;
+      }
+      renderDualChain(state.device.dualChain, state.device.preset);
+      renderChain(state.device.preset, state.device.dualChain);
+    }
+    _dcQueuePending = { body, msg };
+    flushDualChainQueue();
+  }
+
+  ["dcStart", "dcSplit", "dcEnd"].forEach((id) => $(id)?.addEventListener("change", syncDcMapPreview));
+  $("dcEnabled").addEventListener("change", () => {
+    const on = $("dcEnabled").checked;
+    // Ensure a sensible initial split if enabling from an empty split (e.g. 5|7|7)
+    let st = Number($("dcStart").value);
+    let sp = Number($("dcSplit").value);
+    let en = Number($("dcEnd").value);
+    if (on && (sp === st || en === sp)) {
+      st = 3; sp = 6; en = 9;
+      $("dcStart").value = st; $("dcSplit").value = sp; $("dcEnd").value = en;
+    }
+    commitDualChainNow({ enabled: on, start: st, split: sp, end: en }, on ? "Dual Chain activado · Arrastrá pedales entre A y B" : "Dual Chain desactivado");
+  });
+  $("dcBlend").addEventListener("input", (e) => ($("dcBlendVal").textContent = e.target.value));
+  $("dcBlend").addEventListener("change", () => { if ($("dcEnabled").checked) commitDualChainNow({}, `Balance A/B: ${$("dcBlend").value}%`); });
+  $("dcBlendResetBtn")?.addEventListener("click", () => {
+    if (!$("dcEnabled").checked) return;
+    $("dcBlend").value = "50"; $("dcBlendVal").textContent = "50";
+    commitDualChainNow({ blend: 50 }, "Balance centrado (50/50)");
+  });
+  $("dcAlign").addEventListener("input", (e) => ($("dcAlignVal").textContent = e.target.value));
+  $("dcAlign").addEventListener("change", () => { if ($("dcEnabled").checked) commitDualChainNow({}, `Alineación: ${$("dcAlign").value} smp`); });
+  $("dcAlignResetBtn")?.addEventListener("click", () => {
+    if (!$("dcEnabled").checked) return;
+    $("dcAlign").value = "0"; $("dcAlignVal").textContent = "0";
+    commitDualChainNow({ align: 0 }, "Alineación reiniciada (0 smp)");
+  });
+  $("btnDcInvertPill")?.addEventListener("click", () => {
+    if (!$("dcEnabled").checked) return;
+    const next = !$("dcInvert").checked;
+    $("dcInvert").checked = next;
+    $("btnDcInvertPill").classList.toggle("on", next);
+    commitDualChainNow({ inverted: next }, next ? "Fase Cadena B invertida (Ø)" : "Fase Cadena B normal");
+  });
+  $("btnApplyDualChain")?.addEventListener("click", () => commitDualChainNow({}, "Cortes de Dual Chain aplicados"));
+
+  /* Quick Dual Chain Templates */
+  $("btnDcTplDualAmp")?.addEventListener("click", () => {
+    $("dcEnabled").checked = true;
+    $("dcStart").value = 3; $("dcSplit").value = 6; $("dcEnd").value = 9;
+    commitDualChainNow({ enabled: true, start: 3, split: 6, end: 9, blend: 50 }, "Plantilla 2 Amplis (A/B) aplicada");
+  });
+  $("btnDcTplWetDry")?.addEventListener("click", () => {
+    $("dcEnabled").checked = true;
+    $("dcStart").value = 5; $("dcSplit").value = 8; $("dcEnd").value = 11;
+    commitDualChainNow({ enabled: true, start: 5, split: 8, end: 11, blend: 45 }, "Plantilla Wet / Dry aplicada");
+  });
+  $("btnDcCenterPan")?.addEventListener("click", async () => {
+    if (!$("dcEnabled").checked) return toast("Activá Dual Chain primero", "error");
+    await commitBranchPan(0, 0);
+    await commitBranchPan(1, 0);
+  });
+
+  /* Mod 0.8: Individual Pan A / Pan B */
+  async function commitBranchPan(branch, value) {
+    const val = Math.max(-100, Math.min(100, Math.round(Number(value) || 0)));
+    if (state.device?.dualChain) {
+      state.device.dualChain[branch === 0 ? "panA" : "panB"] = val;
+      renderChain(state.device.preset, state.device.dualChain);
+    }
+    state.dcBusy = true;
+    try {
+      state.device = await api("/api/chain/pan", {
+        method: "POST",
+        body: { branch, value: val },
+      });
+      renderDualChain(state.device.dualChain, state.device.preset);
+      renderChain(state.device.preset, state.device.dualChain);
+      toast(`Pan ${branch === 0 ? "Chain A" : "Chain B"}: ${formatBranchPan(val)}`, "ok");
+    } catch (err) {
+      toast(err.message, "error");
+      if (state.device?.dualChain) renderDualChain(state.device.dualChain, state.device.preset);
+    } finally {
+      state.dcBusy = false;
+    }
+  }
+  function bindBranchPan(sliderId, valId, branch) {
+    const sl = $(sliderId);
+    const btn = $(valId);
+    if (!sl) return;
+    sl.addEventListener("input", () => {
+      if (btn) btn.textContent = formatBranchPan(sl.value);
+      const a = Number($("dcPanA")?.value || 0);
+      const b = Number($("dcPanB")?.value || 0);
+      if ($("dcPanStereoTip")) {
+        $("dcPanStereoTip").classList.toggle("hidden", !($("dcEnabled").checked && (a !== 0 || b !== 0)));
+      }
+    });
+    sl.addEventListener("change", () => commitBranchPan(branch, sl.value));
+    if (btn) {
+      btn.addEventListener("click", () => {
+        if (sl.disabled) return;
+        sl.value = "0";
+        btn.textContent = "C";
+        commitBranchPan(branch, 0);
+      });
+    }
+  }
+  bindBranchPan("dcPanA", "dcPanAVal", 0);
+  bindBranchPan("dcPanB", "dcPanBVal", 1);
+
+  /* Mod 0.8: Concurrent CHAIN + FX Loop (auto-validates SEND/RETURN & prevents poll clobber) */
+  function autoFixChainFxPair(changedEnd = "send") {
+    const start = Number($("dcStart").value);
+    const split = Number($("dcSplit").value);
+    const end = Number($("dcEnd").value);
+    let sg = Number($("dcFxSendGroup").value);
+    let rg = Number($("dcFxRetGroup").value);
+    populateChainFxRankSelect($("dcFxSendRank"), sg, start, split, end, $("dcFxSendRank").value);
+    populateChainFxRankSelect($("dcFxRetRank"), rg, start, split, end, $("dcFxRetRank").value);
+    let sr = Number($("dcFxSendRank").value);
+    let rr = Number($("dcFxRetRank").value);
+
+    if (!chainFxValidPair(sg, sr, rg, rr)) {
+      if (changedEnd === "send") {
+        // Bump RETURN forward to match SEND
+        rg = sg;
+        $("dcFxRetGroup").value = String(rg);
+        populateChainFxRankSelect($("dcFxRetRank"), rg, start, split, end, sr);
+      } else {
+        // Pull SEND back to match RETURN
+        sg = rg;
+        $("dcFxSendGroup").value = String(sg);
+        populateChainFxRankSelect($("dcFxSendRank"), sg, start, split, end, rr);
+      }
+    }
+  }
+
+  function syncChainFxPreview(changedEnd = "send") {
+    const start = Number($("dcStart").value);
+    const split = Number($("dcSplit").value);
+    const end = Number($("dcEnd").value);
+    autoFixChainFxPair(changedEnd);
+    const mode = $("dcFxMode").value || "off";
+    state.dcFxDirty = true;
+    state.dcFxPreview = {
+      enabled: mode !== "off",
+      mode,
+      sendGroup: Number($("dcFxSendGroup").value),
+      sendRank: Number($("dcFxSendRank").value),
+      returnGroup: Number($("dcFxRetGroup").value),
+      returnRank: Number($("dcFxRetRank").value),
+    };
+    updateChainFxUiState(start, split, end, $("dcEnabled").checked);
+    if (state.device?.preset && state.device?.dualChain?.enabled) {
+      renderChain(state.device.preset, state.device.dualChain);
+    }
+    renderDualVisualMap(state.device?.preset, null);
+  }
+
+  async function applyChainFxNow(overrideMode = null) {
+    const btn = $("btnApplyChainFx");
+    const mode = overrideMode ?? $("dcFxMode").value;
+    const prevTxt = btn ? btn.textContent : "";
+    if (btn) { btn.disabled = true; btn.textContent = "Aplicando en GP-200..."; }
+    state.dcBusy = true;
+    try {
+      const updated = await api("/api/chain/fx-loop", {
         method: "POST",
         body: {
-          enabled: $("dcEnabled").checked,
-          start: Number($("dcStart").value),
-          split: Number($("dcSplit").value),
-          end: Number($("dcEnd").value),
-          blend: Number($("dcBlend").value),
-          align: Number($("dcAlign").value),
-          inverted: $("dcInvert").checked,
+          mode,
+          sendGroup: Number($("dcFxSendGroup").value),
+          sendRank: Number($("dcFxSendRank").value),
+          returnGroup: Number($("dcFxRetGroup").value),
+          returnRank: Number($("dcFxRetRank").value),
         },
       });
-      renderAll();
-      toast("Dual Chain actualizado", "ok");
-    } catch (err) { toast(err.message, "error"); }
+      state.dcFxDirty = false;
+      state.dcFxPreview = null;
+      state.device = updated;
+      rememberSnapshot(updated);
+      renderDualChain(updated.dualChain, updated.preset);
+      renderChain(updated.preset, updated.dualChain);
+      toast(mode === "off" ? "FX Loop externo desactivado" : `CHAIN + FX Loop (${mode === "series" ? "Serie" : "Paralelo"}) aplicado`, "ok");
+    } catch (err) {
+      toast(err.message, "error");
+    } finally {
+      state.dcBusy = false;
+      if (btn) { btn.disabled = false; btn.textContent = prevTxt || "Aplicar CHAIN + FX Loop"; }
+    }
+  }
+
+  document.querySelectorAll(".dc-fx-seg-btn").forEach((b) => {
+    b.addEventListener("click", () => {
+      if (!$("dcEnabled").checked) return;
+      const nextMode = b.dataset.fxmode || "off";
+      const wasActive = !!state.device?.dualChain?.chainFx?.enabled;
+      $("dcFxMode").value = nextMode;
+      syncChainFxPreview("send");
+      if (nextMode === "off" && wasActive) {
+        applyChainFxNow("off");
+      }
+    });
   });
+  ["dcFxSendGroup", "dcFxSendRank"].forEach((id) => {
+    $(id)?.addEventListener("change", () => syncChainFxPreview("send"));
+  });
+  ["dcFxRetGroup", "dcFxRetRank"].forEach((id) => {
+    $(id)?.addEventListener("change", () => syncChainFxPreview("ret"));
+  });
+  $("dcFxMode")?.addEventListener("change", () => syncChainFxPreview("send"));
+  $("btnApplyChainFx")?.addEventListener("click", () => applyChainFxNow());
 
   /* Inspector */
   let algoReqSeq = 0;
@@ -4694,6 +5894,10 @@ function wireEvents() {
       if (b.dataset.namsec === "ir-main") {
         loadUserIrs();
         drawIrCurveSvg([]);
+      } else if (b.dataset.namsec === "nam-slots") {
+        if (!state.namSlots.length && state.device?.connected && !state.device?.offlineMode) {
+          loadNamSlots();
+        }
       }
     });
   });
@@ -4915,9 +6119,72 @@ function wireEvents() {
   $("gEqToggle").addEventListener("change", async (e) => {
     try {
       state.settings = await api("/api/settings/global", { method: "POST", body: { selector: 30, value: e.target.checked ? 1 : 0 } });
+      renderGlobalSystemInfo(state.settings);
       toast(`Global EQ ${e.target.checked ? "ON" : "OFF"}`, "ok");
     } catch (err) { toast(err.message, "error"); }
   });
+  $("btnResetGlobalEq")?.addEventListener("click", async () => {
+    if (!confirm("¿Restablecer todas las bandas del Global EQ a plano (0 dB)? (Mantiene tu Master Volume)")) return;
+    try {
+      state.settings = await api("/api/settings/eq-reset", { method: "POST", body: {} });
+      renderGlobalSettings();
+      toast("Global EQ restablecido a plano", "ok");
+    } catch (err) { toast(err.message, "error"); }
+  });
+  $("gMasterVolSlider")?.addEventListener("input", (e) => {
+    if ($("gMasterVolVal")) $("gMasterVolVal").textContent = `${e.target.value}%`;
+  });
+  $("gMasterVolSlider")?.addEventListener("change", async (e) => {
+    try {
+      state.settings = await api("/api/settings/eq", { method: "POST", body: { selector: 30, value: Number(e.target.value) } });
+      renderGlobalSettings();
+      toast(`Master Volume = ${e.target.value}%`, "ok");
+    } catch (err) { toast(err.message, "error"); }
+  });
+  $("btnEnableUsbMidi")?.addEventListener("click", async () => {
+    try {
+      state.settings = await api("/api/settings/global", { method: "POST", body: { selector: 14, value: 2 } });
+      renderGlobalSettings();
+      toast("MIDI In Source → Mixed (DIN + USB)", "ok");
+    } catch (err) { toast(err.message, "error"); }
+  });
+  $("btnGlobalOpenPatchSettings")?.addEventListener("click", () => {
+    if (typeof openPatchSettingsModal === "function") openPatchSettingsModal();
+  });
+  $("btnGlobalGoFw")?.addEventListener("click", () => switchTab("firmware"));
+
+  // Live Hardware MIDI CC controls (Tuner, Looper, Tap Tempo, EXP1, CTRL 1-8)
+  document.querySelectorAll("#gsec-live [data-cc]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      sendLiveMidiCc(btn.dataset.cc, btn.dataset.val, btn.dataset.label || btn.textContent.trim());
+    });
+  });
+  $("gLiveBpmSlider")?.addEventListener("input", (e) => {
+    if ($("gLiveBpmVal")) $("gLiveBpmVal").textContent = `${e.target.value} BPM`;
+  });
+  $("btnSendLiveBpm")?.addEventListener("click", async () => {
+    const bpm = Math.max(40, Math.min(250, Number($("gLiveBpmSlider")?.value || 120)));
+    const msb = bpm >= 128 ? 1 : 0;
+    const lsb = bpm >= 128 ? bpm - 128 : bpm;
+    try {
+      await api("/api/midi/cc", {
+        method: "POST",
+        body: { messages: [{ cc: 73, value: msb }, { cc: 74, value: lsb }] },
+      });
+      toast(`Tempo global → ${bpm} BPM`, "ok");
+    } catch (err) { toast(err.message, "error"); }
+  });
+  const wireCcSlider = (sliderId, valId, cc, label) => {
+    const sl = $(sliderId);
+    const vl = $(valId);
+    if (!sl) return;
+    sl.addEventListener("input", () => { if (vl) vl.textContent = `${sl.value}%`; });
+    sl.addEventListener("change", () => sendLiveMidiCc(cc, Number(sl.value), `${label} ${sl.value}%`));
+  };
+  wireCcSlider("gLooperRecVol", "gLooperRecVolVal", 66, "Looper Rec Vol");
+  wireCcSlider("gLooperPlayVol", "gLooperPlayVolVal", 67, "Looper Play Vol");
+  wireCcSlider("gLiveExp1", "gLiveExp1Val", 11, "EXP 1");
+  wireCcSlider("gLivePatchVol", "gLivePatchVolVal", 7, "Volumen Preset");
   $("midiCcSearch").addEventListener("input", (e) => {
     if (state.settings) renderMidiCcTable(state.settings.midiCcList || [], e.target.value);
   });
@@ -4935,6 +6202,54 @@ function wireEvents() {
 
   /* NAM */
   $("btnRefreshNam").addEventListener("click", loadNamSlots);
+  $("namSlotSelect")?.addEventListener("change", () => {
+    const idx = String($("namSlotSelect").value);
+    document.querySelectorAll(".nam-slot").forEach((c, i) => {
+      c.classList.toggle("selected", String(state.namSlots[i]?.index) === idx);
+    });
+    syncNamSlotToolbar();
+  });
+  $("btnRenameNamSlot")?.addEventListener("click", async () => {
+    const slot = Number($("namSlotSelect").value);
+    const slotObj = state.namSlots.find((s) => s.index === slot);
+    const newName = ($("namRenameInput")?.value || "").trim();
+    if (!slotObj || !slotObj.used) return toast("Elegí un slot NAM ocupado primero", "error");
+    if (!slotObj.canLoad) return toast(`Slot ${slotObj.slotLabel} bloqueado: ${slotObj.reason}`, "error");
+    if (!newName || newName.length > 16) return toast("Escribí un nombre ASCII de 1 a 16 caracteres", "error");
+    if (newName === slotObj.name) return toast("El slot ya tiene ese nombre", "ok");
+    if (!confirm(`¿Renombrar ${slotObj.slotLabel} de «${slotObj.name}» a «${newName}»?\nSe hará un respaldo previo y verificación byte a byte.`)) return;
+    const btn = $("btnRenameNamSlot");
+    btn.disabled = true;
+    $("namStatusBox").textContent = `Respaldando y renombrando ${slotObj.slotLabel} a «${newName}»... No desconectes la GP-200.`;
+    try {
+      const res = await api("/api/nam/rename", { method: "POST", body: { slot, name: newName } });
+      state.namSlots = res.slots;
+      renderNamGrid();
+      state.catalog = await api("/api/catalog");
+      $("namBadge").textContent = `${state.namSlots.filter((s) => s.used).length}/32`;
+      $("namStatusBox").textContent = `¡Listo! ${slotObj.slotLabel} renombrado a «${res.name}» y verificado (CRC ${res.crc}). Backup: ${res.backupFile}`;
+      toast(`NAM renombrado a «${res.name}»`, "ok");
+    } catch (err) {
+      $("namStatusBox").textContent = "Error: " + err.message;
+      toast(err.message, "error");
+    } finally {
+      btn.disabled = false;
+      syncNamSlotToolbar();
+    }
+  });
+  $("btnExportNamSlot")?.addEventListener("click", () => {
+    const slot = Number($("namSlotSelect").value);
+    const slotObj = state.namSlots.find((s) => s.index === slot);
+    if (!slotObj || !slotObj.used) return toast("Elegí un slot NAM ocupado para exportar", "error");
+    const a = document.createElement("a");
+    a.href = `/api/nam/export-slot?slot=${encodeURIComponent(slot)}`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    toast(`Descargando ${slotObj.slotLabel} (${slotObj.name})...`, "ok");
+  });
+  $("btnBackupAllNams")?.addEventListener("click", () => runBackupAllNams($("btnBackupAllNams")));
+  $("btnBackupAllNamsQuick")?.addEventListener("click", () => runBackupAllNams($("btnBackupAllNamsQuick")));
   $("namFileInput").addEventListener("change", (e) => {
     const f = e.target.files?.[0];
     if (f && !$("namNameInput").value.trim()) {
@@ -5017,8 +6332,73 @@ function wireEvents() {
   /* Library & Firmware */
   $("btnLoadLibRange").addEventListener("click", loadLibraryRange);
   $("btnFullBackup").addEventListener("click", () => runFullBackup($("libStatusBox")));
-  $("btnCheckFwUpdates").addEventListener("click", checkFwUpdates);
-  $("btnPreFlashBackup").addEventListener("click", () => runFullBackup(null));
+
+  /* Native Presets + Scenes Full Backup with live progress & ZIP */
+  function renderLibBackupStatus(st) {
+    const box = $("libBackupBox");
+    if (!box || !st) return;
+    box.classList.remove("hidden");
+    const pct = Math.max(0, Math.min(100, Number(st.pct || 0)));
+    $("libBackupPct").textContent = `${pct}%`;
+    $("libBackupFill").style.width = `${pct}%`;
+    $("libBackupLabel").textContent = st.running
+      ? `Respaldando ${st.current}/${st.total} · ${st.currentLabel || "..."}`
+      : (st.error ? `Error: ${st.error}` : (st.currentLabel || "Respaldo finalizado"));
+    $("libBackupSub").textContent = st.running
+      ? `Con Escenas (.gpscene) · Detectadas con escenas activas: ${st.scenesFound || 0} · No desconectes la GP-200`
+      : (st.done
+        ? `Guardado en ${st.directory} (${st.scenesFound || 0} presets con Escenas activas)`
+        : (st.cancelled ? `Parcial guardado en ${st.directory || "~/Documentos/GP200/backups"}` : ""));
+    $("btnLibBackupCancel")?.classList.toggle("hidden", !st.running);
+    const dl = $("btnLibBackupDownload");
+    if (dl) {
+      dl.classList.toggle("hidden", !st.hasZip);
+      if (st.zipName) dl.href = `/api/backup/presets-scenes/download?name=${encodeURIComponent(st.zipName)}`;
+    }
+    if ($("btnFullBackupScenes")) $("btnFullBackupScenes").disabled = !!st.running;
+  }
+
+  async function pollLibBackupStatus() {
+    clearTimeout(state.libBackupTimer);
+    try {
+      const st = await api("/api/backup/presets-scenes/status");
+      renderLibBackupStatus(st);
+      if (st.running) {
+        state.libBackupTimer = setTimeout(pollLibBackupStatus, 450);
+      } else if (st.done) {
+        toast(`Respaldo completo: ${st.total} presets + ${st.scenesFound} con Escenas`, "ok");
+      } else if (st.error) {
+        toast(st.error, "error");
+      }
+    } catch (_) {
+      state.libBackupTimer = setTimeout(pollLibBackupStatus, 1000);
+    }
+  }
+
+  $("btnFullBackupScenes")?.addEventListener("click", async () => {
+    if (!state.device?.connected || state.device?.offlineMode) {
+      return toast("Conectá la GP-200 en vivo para respaldar Presets + Escenas.", "error");
+    }
+    if (!confirm("¿Respaldar los 256 presets junto con sus 4 Escenas (.prst + .gpscene + .zip)? Tarda ~25 segundos y al terminar vuelve automáticamente a tu preset actual.")) return;
+    try {
+      const st = await api("/api/backup/presets-scenes/start", {
+        method: "POST",
+        body: { start: 0, count: 256, includeScenes: true },
+      });
+      renderLibBackupStatus(st);
+      pollLibBackupStatus();
+    } catch (err) {
+      toast(err.message, "error");
+    }
+  });
+  $("btnLibBackupCancel")?.addEventListener("click", async () => {
+    try {
+      const st = await api("/api/backup/presets-scenes/cancel", { method: "POST", body: {} });
+      renderLibBackupStatus(st);
+    } catch (err) { toast(err.message, "error"); }
+  });
+  $("btnCheckFwUpdates")?.addEventListener("click", checkFwUpdates);
+  $("btnPreFlashBackup")?.addEventListener("click", () => runFullBackup(null));
   $("btnUploadBin").addEventListener("click", async () => {
     const f = $("fwFileInput").files?.[0];
     if (!f) return toast("Elegí un archivo .bin o .zip", "error");
@@ -5031,6 +6411,148 @@ function wireEvents() {
       toast(`Guardado: ${res.name} (SHA-256 verificado)`, "ok");
       await loadLocalFirmware();
     } catch (err) { toast(err.message, "error"); }
+  });
+
+  /* Native Linux Firmware Flasher (Auto Mod / Auto Stock / Manual .bin) */
+  document.querySelectorAll(".fw-source-card").forEach((card) => {
+    card.addEventListener("click", () => {
+      if (fwFlasher.lastStatus?.running) return;
+      setFwFlashMode(card.dataset.fwsrc || "mod");
+    });
+  });
+  async function handleFwPickedFile(f) {
+    if (!f) return;
+    try {
+      const b64 = await fileToBase64(f);
+      await inspectFirmwareForFlash({ filename: f.name, contentBase64: b64 });
+    } catch (err) {
+      toast(err.message, "error");
+    }
+  }
+  const fwDz = $("fwDropzone");
+  if (fwDz) {
+    fwDz.addEventListener("click", (e) => {
+      if (e.target.closest("#btnFwChangeFile")) return;
+      if (fwFlasher.lastStatus?.running) return;
+      $("fwFlashFileInput")?.click();
+    });
+    fwDz.addEventListener("keydown", (e) => {
+      if ((e.key === "Enter" || e.key === " ") && !fwFlasher.lastStatus?.running) {
+        e.preventDefault();
+        $("fwFlashFileInput")?.click();
+      }
+    });
+    ["dragenter", "dragover"].forEach((ev) => {
+      fwDz.addEventListener(ev, (e) => {
+        e.preventDefault();
+        if (!fwFlasher.lastStatus?.running) fwDz.classList.add("dragover");
+      });
+    });
+    ["dragleave", "drop"].forEach((ev) => {
+      fwDz.addEventListener(ev, (e) => {
+        e.preventDefault();
+        fwDz.classList.remove("dragover");
+      });
+    });
+    fwDz.addEventListener("drop", (e) => {
+      if (fwFlasher.lastStatus?.running) return;
+      const f = e.dataTransfer?.files?.[0];
+      if (f) handleFwPickedFile(f);
+    });
+  }
+  $("btnFwChangeFile")?.addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (!fwFlasher.lastStatus?.running) $("fwFlashFileInput")?.click();
+  });
+  $("fwFlashFileInput")?.addEventListener("change", (e) => {
+    const f = e.target.files?.[0];
+    e.target.value = "";
+    if (f) handleFwPickedFile(f);
+  });
+  $("btnFwBackupQuick")?.addEventListener("click", () => runFullBackup(null));
+  $("btnFwRefreshUsb")?.addEventListener("click", () => {
+    startFwFlasherPoll();
+    toast("Escaneando puertos USB-MIDI...", "ok");
+  });
+  $("btnFwProbeBoot")?.addEventListener("click", async () => {
+    const btn = $("btnFwProbeBoot");
+    const out = $("fwProbeResult");
+    btn.disabled = true;
+    if (out) out.textContent = "Consultando bootloader en modo solo lectura (F0 7E 48 01 F7)...";
+    try {
+      const res = await api("/api/firmware/flasher/probe", { method: "POST", body: {} });
+      const id = res.identity;
+      if (out) {
+        out.innerHTML = `<strong style="color:#34d399;">✓ Bootloader respondió OK (0 bytes escritos)</strong> · Producto: <code>${escHtml(id.product)}</code> · Bootloader: <code>${escHtml(id.version)}</code> · Chunk negociado: <code>${id.chunkBytes} B</code>`;
+      }
+      toast(`Bootloader OK: ${id.product} (chunk ${id.chunkBytes}B)`, "ok");
+    } catch (err) {
+      if (out) out.textContent = "Error: " + err.message;
+      toast(err.message, "error");
+    } finally {
+      updateFwFlashButtonState();
+    }
+  });
+  $("btnFwStartFlash")?.addEventListener("click", async () => {
+    if (fwFlasher.mode === "manual") {
+      if (!fwFlasher.source || !fwFlasher.summary) return toast("Elegí un archivo .bin primero", "error");
+      const s = fwFlasher.summary;
+      const msg =
+        `¿Actualizar tu Valeton GP-200 ahora?\n\n` +
+        `• Archivo: ${s.filename}\n` +
+        `• Imagen: ${s.detectedLabel}\n` +
+        `• Tiempo estimado: ~1 min 45 seg\n\n` +
+        `No desconectes la fuente ni el cable USB hasta que reinicie.`;
+      if (!confirm(msg)) return;
+      try {
+        $("btnFwStartFlash").disabled = true;
+        const st = await api("/api/firmware/flasher/start", { method: "POST", body: fwFlasher.source });
+        renderFwFlasherStatus(st);
+        startFwFlasherPoll();
+        toast("Actualización iniciada · No desconectes la GP-200", "ok");
+      } catch (err) {
+        toast(err.message, "error");
+        updateFwFlashButtonState();
+      }
+      return;
+    }
+
+    const isMod = fwFlasher.mode === "mod";
+    const preserveNams = isMod && !!$("fwPreserveNamsChk")?.checked;
+    const label = isMod
+      ? (fwFlasher.catalog?.latestMod?.name?.replace(/\.html$/i, "") || "Mod Goaltoday (último)")
+      : `Stock Oficial Valeton (${fwFlasher.catalog?.latestStock?.version || "último"})`;
+    const msg =
+      `¿Descargar e instalar automáticamente en tu Valeton GP-200?\n\n` +
+      `• Destino: ${label}\n` +
+      (isMod ? `• Conservar NAMs instalados: ${preserveNams ? "Sí" : "No"}\n` : "• Vuelve al firmware de fábrica oficial de valeton.net\n") +
+      `• Tiempo estimado: ~2 minutos\n\n` +
+      `No desconectes la fuente ni el cable USB hasta que reinicie.`;
+    if (!confirm(msg)) return;
+    try {
+      $("btnFwStartFlash").disabled = true;
+      const st = await api("/api/firmware/flasher/auto-update", {
+        method: "POST",
+        body: { target: fwFlasher.mode, preserveNams },
+      });
+      renderFwFlasherStatus(st);
+      startFwFlasherPoll();
+      toast(`Actualización automática iniciada (${label})`, "ok");
+    } catch (err) {
+      toast(err.message, "error");
+      updateFwFlashButtonState();
+    }
+  });
+  $("btnFwCancelFlash")?.addEventListener("click", async () => {
+    if (!confirm("¿Detener la actualización ahora?")) return;
+    try {
+      const st = await api("/api/firmware/flasher/cancel", { method: "POST", body: {} });
+      renderFwFlasherStatus(st);
+    } catch (err) { toast(err.message, "error"); }
+  });
+  $("btnFwReconnectEditor")?.addEventListener("click", async () => {
+    switchTab("editor");
+    await connectAndSync();
   });
 }
 

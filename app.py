@@ -16,6 +16,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 from gp200.bt_bridge import BtDiscoveryBridge
 from gp200.device import Gp200Device
 from gp200 import firmware as fw
+from gp200 import flasher as fw_flasher
 from gp200 import fw_customizer as fw_custom
 from gp200.remote import RemoteManager, is_local_client
 from gp200.tone3000 import Tone3000Manager
@@ -28,6 +29,7 @@ PORT = int(os.environ.get("GP200_PORT", "18420"))
 HOST = os.environ.get("GP200_HOST", "0.0.0.0")
 
 DEVICE = Gp200Device(DATA_DIR, artwork_root=ARTWORK_DIR)
+FLASHER = fw_flasher.NativeFirmwareFlasher(DEVICE)
 T3K = Tone3000Manager(DEVICE.catalog)
 REMOTE = RemoteManager(port=PORT)
 BT_BRIDGE = BtDiscoveryBridge(PORT, REMOTE)
@@ -190,11 +192,31 @@ class Handler(BaseHTTPRequestHandler):
             if path == "/api/catalog":
                 return self._send_json(DEVICE.catalog.export_families_summary())
             if path == "/api/state":
+                if FLASHER.active:
+                    return self._send_json({"error": "Actualización de firmware en curso.", "flashing": True}, 503)
+                if DEVICE.is_backup_running():
+                    return self._send_json({"error": "Respaldo de presets y escenas en curso.", "backingUp": True}, 503)
                 return self._send_json(DEVICE.get_full_state())
             if path == "/api/poll":
+                if FLASHER.active:
+                    return self._send_json({"changed": False, "flashing": True})
+                if DEVICE.is_backup_running():
+                    return self._send_json({"changed": False, "backingUp": True})
                 return self._send_json(DEVICE.poll_live_state())
             if path == "/api/nam/slots":
                 return self._send_json({"slots": DEVICE.list_nam_slots()})
+            if path == "/api/nam/export-slot":
+                slot = int(qs.get("slot", ["0"])[0])
+                fname, data = DEVICE.export_nam_slot(slot)
+                return self._send_bytes(data, "application/octet-stream", filename=fname)
+            if path == "/api/nam/backup-zip":
+                fn = os.path.basename(qs.get("name", [""])[0])
+                nam_root = os.path.join(os.path.expanduser("~/Documentos/GP200/backups"), "NAM")
+                fp = os.path.join(nam_root, fn)
+                if not fn.lower().endswith(".zip") or not os.path.isfile(fp):
+                    return self._send_json({"error": "Archivo ZIP de respaldo NAM no encontrado."}, 404)
+                with open(fp, "rb") as zf:
+                    return self._send_bytes(zf.read(), "application/zip", filename=fn)
             if path == "/api/ir/slots":
                 return self._send_json(DEVICE.list_user_irs())
             if path == "/api/scenes/export":
@@ -208,6 +230,12 @@ class Handler(BaseHTTPRequestHandler):
                 start = int(qs.get("start", ["0"])[0])
                 count = int(qs.get("count", ["32"])[0])
                 return self._send_json({"presets": DEVICE.read_library_range(start, count)})
+            if path == "/api/backup/presets-scenes/status":
+                return self._send_json(DEVICE.get_presets_scenes_backup_status())
+            if path == "/api/backup/presets-scenes/download":
+                fn = qs.get("name", [None])[0]
+                fname, data = DEVICE.get_presets_scenes_backup_zip(fn)
+                return self._send_bytes(data, "application/zip", filename=fname)
             if path == "/api/presets/names":
                 refresh = qs.get("refresh", ["0"])[0] in ("1", "true")
                 start = int(qs["start"][0]) if "start" in qs else None
@@ -371,6 +399,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send_bytes(data, "application/octet-stream", filename=fname)
             if path == "/api/firmware/local":
                 return self._send_json(fw.list_local_firmware())
+            if path == "/api/firmware/flasher/status":
+                return self._send_json(FLASHER.get_status())
+            if path == "/api/firmware/online-catalog":
+                return self._send_json(fw.get_online_catalog())
             if path == "/api/firmware/updates":
                 return self._send_json(fw.check_goaltoday_updates())
             if path == "/api/firmware/custom/status":
@@ -498,6 +530,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.write(data)
                 return
             if path == "/api/connect":
+                if FLASHER.active:
+                    return self._send_json({"error": "Actualización de firmware en curso; esperá a que termine."}, 409)
                 return self._send_json(DEVICE.connect())
             if path == "/api/window/style":
                 if not self._is_local():
@@ -562,6 +596,35 @@ class Handler(BaseHTTPRequestHandler):
                         inverted=bool(body["inverted"]),
                     )
                 )
+            if path == "/api/chain/dual-move":
+                return self._send_json(
+                    DEVICE.set_dual_chain_move(
+                        order=[int(x) for x in body["order"]],
+                        start=int(body["start"]),
+                        split=int(body["split"]),
+                        end=int(body["end"]),
+                        blend=float(body["blend"]),
+                        align=int(body["align"]),
+                        inverted=bool(body["inverted"]),
+                    )
+                )
+            if path == "/api/chain/pan":
+                return self._send_json(
+                    DEVICE.set_branch_pan(
+                        branch=int(body["branch"]),
+                        value=int(body["value"]),
+                    )
+                )
+            if path == "/api/chain/fx-loop":
+                return self._send_json(
+                    DEVICE.set_chain_fx_loop(
+                        mode=str(body.get("mode", "off")),
+                        send_group=int(body.get("sendGroup", 2)),
+                        send_rank=int(body.get("sendRank", 0)),
+                        ret_group=int(body.get("returnGroup", 2)),
+                        ret_rank=int(body.get("returnRank", 0)),
+                    )
+                )
             if path == "/api/scenes/action":
                 return self._send_json(
                     DEVICE.scene_action(str(body["action"]), body.get("scene"))
@@ -579,6 +642,14 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send_json(DEVICE.set_global_setting(int(body["selector"]), int(body["value"])))
             if path == "/api/settings/eq":
                 return self._send_json(DEVICE.set_eq_setting(int(body["selector"]), float(body["value"])))
+            if path == "/api/settings/eq-reset":
+                return self._send_json(DEVICE.reset_eq_flat())
+            if path == "/api/midi/cc":
+                if isinstance(body.get("messages"), list):
+                    return self._send_json(DEVICE.send_midi_cc_batch(body["messages"], body.get("channel")))
+                return self._send_json(
+                    DEVICE.send_midi_cc(int(body["cc"]), int(body["value"]), body.get("channel"))
+                )
             if path == "/api/settings/footswitch-mode":
                 return self._send_json(DEVICE.set_footswitch_mode(int(body["mode"])))
             if path == "/api/settings/footswitch":
@@ -646,6 +717,11 @@ class Handler(BaseHTTPRequestHandler):
                 raw = base64.b64decode(body["contentBase64"])
                 res = DEVICE.upload_nam(int(body["slot"]), str(body["name"]), raw)
                 return self._send_json(res)
+            if path == "/api/nam/rename":
+                res = DEVICE.rename_nam_slot(int(body["slot"]), str(body["name"]))
+                return self._send_json(res)
+            if path == "/api/nam/backup-all":
+                return self._send_json(DEVICE.backup_all_nams())
             if path == "/api/nam/library/save":
                 raw = base64.b64decode(body["contentBase64"])
                 return self._send_json(T3K.save_local_nam(str(body["filename"]), raw))
@@ -676,6 +752,13 @@ class Handler(BaseHTTPRequestHandler):
                 start = int(body.get("start", 0))
                 count = int(body.get("count", 256))
                 return self._send_json(DEVICE.backup_presets(start, count))
+            if path == "/api/backup/presets-scenes/start":
+                start = int(body.get("start", 0))
+                count = int(body.get("count", 256))
+                include_scenes = bool(body.get("includeScenes", True))
+                return self._send_json(DEVICE.start_presets_scenes_backup(start, count, include_scenes))
+            if path == "/api/backup/presets-scenes/cancel":
+                return self._send_json(DEVICE.cancel_presets_scenes_backup())
             if path == "/api/offline/enter":
                 return self._send_json(
                     DEVICE.enter_offline(
@@ -910,6 +993,56 @@ class Handler(BaseHTTPRequestHandler):
                 raw = base64.b64decode(body["contentBase64"])
                 res = fw.save_uploaded_bin(str(body["category"]), str(body["filename"]), raw)
                 return self._send_json(res)
+            if path == "/api/firmware/flasher/probe":
+                if not self._is_local():
+                    return self._send_json({"error": "El actualizador de firmware solo se puede usar desde la PC local."}, 403)
+                return self._send_json(FLASHER.probe_bootloader())
+            if path == "/api/firmware/flasher/inspect":
+                if not self._is_local():
+                    return self._send_json({"error": "El actualizador de firmware solo se puede usar desde la PC local."}, 403)
+                if body.get("contentBase64"):
+                    raw = base64.b64decode(body["contentBase64"])
+                    fname = str(body.get("filename") or "firmware.bin")
+                else:
+                    cat = str(body.get("category") or "mod")
+                    fname = os.path.basename(str(body.get("filename") or ""))
+                    base_d = fw.STOCK_DIR if cat == "stock" else fw.MOD_DIR
+                    fp = os.path.join(base_d, fname)
+                    if not fname or not os.path.isfile(fp):
+                        return self._send_json({"error": "Archivo .bin no encontrado en la biblioteca local."}, 404)
+                    with open(fp, "rb") as f:
+                        raw = f.read()
+                img = fw_flasher.inspect_frmw_image(raw, fname)
+                return self._send_json(img.summary())
+            if path == "/api/firmware/flasher/start":
+                if not self._is_local():
+                    return self._send_json({"error": "El actualizador de firmware solo se puede usar desde la PC local."}, 403)
+                if body.get("contentBase64"):
+                    raw = base64.b64decode(body["contentBase64"])
+                    fname = str(body.get("filename") or "firmware.bin")
+                else:
+                    cat = str(body.get("category") or "mod")
+                    fname = os.path.basename(str(body.get("filename") or ""))
+                    base_d = fw.STOCK_DIR if cat == "stock" else fw.MOD_DIR
+                    fp = os.path.join(base_d, fname)
+                    if not fname or not os.path.isfile(fp):
+                        return self._send_json({"error": "Archivo .bin no encontrado en la biblioteca local."}, 404)
+                    with open(fp, "rb") as f:
+                        raw = f.read()
+                return self._send_json(FLASHER.start_flash(raw, fname))
+            if path == "/api/firmware/flasher/cancel":
+                if not self._is_local():
+                    return self._send_json({"error": "Solo desde la PC local."}, 403)
+                return self._send_json(FLASHER.cancel())
+            if path == "/api/firmware/flasher/auto-update":
+                if not self._is_local():
+                    return self._send_json({"error": "El actualizador de firmware solo se puede usar desde la PC local."}, 403)
+                return self._send_json(
+                    FLASHER.start_auto_update(
+                        target=str(body.get("target") or "mod"),
+                        preserve_nams=bool(body.get("preserveNams", True)),
+                    )
+                )
             if path == "/api/firmware/custom/build":
                 res = fw_custom.build_custom_firmware(
                     name=str(body.get("name") or "GP200_Custom"),

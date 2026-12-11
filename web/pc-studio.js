@@ -618,7 +618,7 @@
   window.addEventListener("gp200:fscolors", () => { if (FWC.loaded) refreshFwPreview(); });
 
   async function loadFwCustomStudio() {
-    if (FWC.loaded) return;
+    if (!$("fwCustomCard") || FWC.loaded) return;
     try {
       const st = await pcApi("/api/firmware/custom/status");
       FWC.meta = st;

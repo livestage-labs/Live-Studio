@@ -1,16 +1,25 @@
 """High-level GP-200 device controller with MX42/MX43 Goaltoday Custom Firmware support."""
 import base64
 import datetime
+import io
 import json
 import math
 import os
 import struct
+import threading
 import time
+import zipfile
 from urllib.parse import quote
 
 from .catalog import FAMILIES, MODULES, NAM_RECORD_SIZE, Mx42Catalog
 from . import ir as ir_mod
-from .preset import PresetDocument, slot_label
+from .preset import (
+    PresetDocument,
+    chain_fx_decode,
+    chain_fx_encode,
+    chain_fx_group_len,
+    slot_label,
+)
 from .protocol import (
     CAP_FLAGS,
     RawMidiTransport,
@@ -44,6 +53,7 @@ class Gp200Device:
         self.auto_cab_match: bool = False
         self.last_preset: PresetDocument | None = None
         self.last_chain: dict | None = None
+        self.last_branch_pan: dict | None = None
         self.last_scene_info: dict | None = None
         self.last_scene_status: int | None = None
         self.last_scene_rev: int = 0
@@ -63,12 +73,32 @@ class Gp200Device:
             "blend": 50.0,
             "align": 0,
             "inverted": False,
+            "panA": 0,
+            "panB": 0,
+            "panActive": False,
+            "branchPanSupported": True,
             "revision": 0,
         }
         self.offline_filename: str | None = None
         self.ui_revision: int = 1
         self._last_state_cache: dict | None = None
         self._last_poll_fp: str | None = None
+        self._backup_lock = threading.Lock()
+        self._backup_cancel = threading.Event()
+        self._backup_state: dict = {
+            "running": False,
+            "done": False,
+            "cancelled": False,
+            "error": None,
+            "current": 0,
+            "total": 0,
+            "pct": 0,
+            "currentLabel": "",
+            "scenesFound": 0,
+            "directory": "",
+            "zipPath": "",
+            "zipName": "",
+        }
 
     def _bump_revision(self, payload: dict | None = None) -> dict | None:
         self.ui_revision += 1
@@ -247,6 +277,56 @@ class Gp200Device:
             "revision": rev,
         }
         return self.last_chain
+
+    def _read_branch_pan_usb(self, expected_slot: int | None = None) -> dict | None:
+        if not self.supports(4096):
+            self.last_branch_pan = None
+            return None
+        try:
+            st, rev, a0, a1, p = self.midi.mxe_request(1, 2)
+        except Exception:
+            self.last_branch_pan = None
+            return None
+        if st == 4:
+            self.last_branch_pan = None
+            return None
+        if st != 0 or len(p) != 4 or p[3] != 0 or a0 != 0 or a1 != 0 or rev != 0:
+            self.last_branch_pan = None
+            return None
+        slot, pan_a, pan_b, _ = struct.unpack("<BbbB", p)
+        if abs(pan_a) > 100 or abs(pan_b) > 100:
+            self.last_branch_pan = None
+            return None
+        if expected_slot is not None and slot != expected_slot:
+            return None
+        self.last_branch_pan = {"slot": slot, "panA": int(pan_a), "panB": int(pan_b)}
+        return self.last_branch_pan
+
+    def _enrich_chain_payload(
+        self,
+        doc: PresetDocument,
+        chain: dict | None,
+        pan: dict | None = None,
+        is_offline: bool = False,
+    ) -> dict | None:
+        if chain is None:
+            return None
+        out = dict(chain)
+        out["chainFx"] = doc.extract_chain_fx_local()
+        out["branchPanSupported"] = True if is_offline else self.supports(4096)
+        if pan is not None:
+            out["panA"] = int(pan["panA"])
+            out["panB"] = int(pan["panB"])
+            out["panActive"] = True
+        elif is_offline:
+            out["panA"] = int(out.get("panA", 0))
+            out["panB"] = int(out.get("panB", 0))
+            out["panActive"] = bool(out.get("enabled"))
+        else:
+            out["panA"] = 0
+            out["panB"] = 0
+            out["panActive"] = False
+        return out
 
     def _scene_cooldown(self, min_gap: float = 0.52):
         wait = (self._last_scene_cmd_at + min_gap) - time.monotonic()
@@ -551,8 +631,9 @@ class Gp200Device:
             self.offline_doc = PresetDocument.create_blank(self.catalog, "New Offline", 0)
             self.offline_chain = self.offline_doc.extract_dual_chain_local()
         preset_dict = self.offline_doc.to_dict(self.catalog, artwork_resolver=self.resolve_artwork)
+        enriched_chain = self._enrich_chain_payload(self.offline_doc, self.offline_chain, is_offline=True)
         admission = {"supported": False, "admitted": True, "status": 0}
-        dsp = self._compute_dsp_report(preset_dict, self.offline_chain, admission)
+        dsp = self._compute_dsp_report(preset_dict, enriched_chain, admission)
         payload = {
             "connected": self.connected,
             "offlineMode": True,
@@ -560,10 +641,10 @@ class Gp200Device:
             "devicePath": "OFFLINE STUDIO",
             "isCustomFirmware": True,
             "capabilities": self.cap_list or list(CAP_FLAGS.values()),
-            "capabilitiesMask": self.capabilities or 0xFFF,
+            "capabilitiesMask": self.capabilities or 0x1FFF,
             "autoCabMatch": False,
             "preset": preset_dict,
-            "dualChain": dict(self.offline_chain),
+            "dualChain": enriched_chain,
             "scenes": {"enabled": False, "activeScene": None, "status": 0, "revision": 0},
             "dsp": dsp,
             "namCount": sum(1 for s in self.nam_slots_cache if s.get("used")),
@@ -571,11 +652,23 @@ class Gp200Device:
         }
         return self._bump_revision(payload)
 
-    def _build_state_payload(self, doc: PresetDocument, chain: dict | None, scene: dict | None) -> dict:
+    def _build_state_payload(
+        self,
+        doc: PresetDocument,
+        chain: dict | None,
+        scene: dict | None,
+        pan: dict | None = None,
+    ) -> dict:
         preset_dict = doc.to_dict(self.catalog, artwork_resolver=self.resolve_artwork)
         self._remember_preset_name(preset_dict["index"], preset_dict["name"])
+        use_pan = pan if pan is not None else (
+            self.last_branch_pan
+            if (self.last_branch_pan and self.last_branch_pan.get("slot") == doc.index and chain and chain.get("enabled"))
+            else None
+        )
+        enriched_chain = self._enrich_chain_payload(doc, chain, pan=use_pan, is_offline=False)
         admission = self._check_admission(doc)
-        dsp = self._compute_dsp_report(preset_dict, chain, admission)
+        dsp = self._compute_dsp_report(preset_dict, enriched_chain, admission)
         payload = {
             "connected": True,
             "offlineMode": False,
@@ -586,7 +679,7 @@ class Gp200Device:
             "capabilitiesMask": self.capabilities,
             "autoCabMatch": self.auto_cab_match,
             "preset": preset_dict,
-            "dualChain": chain,
+            "dualChain": enriched_chain,
             "scenes": scene,
             "dsp": dsp,
             "namCount": sum(1 for s in self.nam_slots_cache if s.get("used")),
@@ -603,8 +696,15 @@ class Gp200Device:
             doc = self._read_active_doc()
             self.last_preset = doc
             chain = self._read_chain_usb()
+            pan = (
+                self._read_branch_pan_usb(doc.index)
+                if (chain and chain.get("enabled") and self.supports(4096))
+                else None
+            )
+            if not (chain and chain.get("enabled")):
+                self.last_branch_pan = None
             scene = self._read_scene_state(doc)
-            return self._build_state_payload(doc, chain, scene)
+            return self._build_state_payload(doc, chain, scene, pan=pan)
 
     def _get_fast_state(self) -> dict:
         """Fast readback of active preset only, reusing cached Dual Chain & Scene status."""
@@ -631,8 +731,11 @@ class Gp200Device:
             doc = self._read_active_doc()
             self.last_preset = doc
             # Only read Dual Chain if extended routing mode is active on this preset (saves ~80ms on normal presets)
+            pan = None
             if self.supports(8) and doc.fx_loop_mode >= 0x80:
                 chain = self._read_chain_usb()
+                if chain and chain.get("enabled") and self.supports(4096):
+                    pan = self._read_branch_pan_usb(doc.index)
             else:
                 chain = {
                     "enabled": False,
@@ -645,8 +748,9 @@ class Gp200Device:
                     "revision": self.last_chain["revision"] if self.last_chain else 0,
                 }
                 self.last_chain = chain
+                self.last_branch_pan = None
             scene = self._read_scene_state(doc)
-            return self._build_state_payload(doc, chain, scene)
+            return self._build_state_payload(doc, chain, scene, pan=pan)
 
     def save_preset(self, slot: int, name: str) -> dict:
         if self.offline_mode:
@@ -827,6 +931,10 @@ class Gp200Device:
                 "blend": round(float(blend), 1),
                 "align": int(align),
                 "inverted": bool(inverted),
+                "panA": int(self.offline_chain.get("panA", 0)),
+                "panB": int(self.offline_chain.get("panB", 0)),
+                "panActive": bool(enabled),
+                "branchPanSupported": True,
                 "revision": 0,
             }
             return self._build_offline_payload()
@@ -853,7 +961,327 @@ class Gp200Device:
             if st != 0:
                 raise IOError(f"Dual Chain rechazado por la GP-200 (status={st}).")
             self._wait_idle()
-            return self.get_full_state()
+            doc = self._read_active_doc()
+            self.last_preset = doc
+            chain = self._read_chain_usb() or doc.extract_dual_chain_local()
+            self.last_chain = chain
+            pan = self._read_branch_pan_usb(doc.index) if (chain and chain.get("enabled") and self.supports(4096)) else None
+            self.last_branch_pan = pan
+            return self._build_state_payload(doc, chain, self.last_scene_info, pan=pan)
+
+    def set_dual_chain_move(
+        self,
+        order: list[int],
+        start: int,
+        split: int,
+        end: int,
+        blend: float,
+        align: int,
+        inverted: bool,
+    ) -> dict:
+        """Atomic chain order + Dual Chain cuts commit in a single USB lock & fast response."""
+        if sorted(order) != list(range(11)):
+            raise ValueError("La cadena debe contener exactamente los 11 bloques (0..10).")
+        if not (0 <= start <= split <= end <= 11):
+            raise ValueError("Los cortes Start <= Split <= End deben estar entre 0 y 11.")
+        if self.offline_mode and self.offline_doc is not None:
+            self.offline_doc.patch_chain_local(order)
+            self.offline_doc.patch_dual_chain_local(True, start, split, end, blend, align, inverted)
+            self.offline_chain = {
+                "enabled": True,
+                "start": start,
+                "split": split,
+                "end": end,
+                "blend": round(float(blend), 1),
+                "align": int(align),
+                "inverted": bool(inverted),
+                "panA": int(self.offline_chain.get("panA", 0)),
+                "panB": int(self.offline_chain.get("panB", 0)),
+                "panActive": True,
+                "branchPanSupported": True,
+                "revision": 0,
+            }
+            return self._build_offline_payload()
+        if not self.supports(8):
+            raise RuntimeError("Este firmware no expone el servicio USB de Dual Chain.")
+        with self.midi.lock:
+            doc = self.last_preset or self._read_active_doc()
+            order_changed = doc.chain != order
+            if order_changed:
+                rec_val = bytearray(doc.get_chain_record_value())
+                rec_val[4:15] = bytes(order)
+                self.midi.write_records([(0, bytes(4)), (8, bytes(rec_val))])
+                doc.patch_chain_local(order)
+                self.last_preset = doc
+
+            cur = self._read_chain_usb()
+            if cur is None:
+                raise IOError("No se pudo leer el estado actual de Dual Chain.")
+            cuts_changed = (
+                not cur.get("enabled")
+                or cur.get("start") != start
+                or cur.get("split") != split
+                or cur.get("end") != end
+            )
+            if cuts_changed:
+                blend_u = struct.unpack("<I", struct.pack("<f", float(blend)))[0]
+                align_u = struct.unpack("<I", struct.pack("<i", int(align)))[0]
+                body = struct.pack(
+                    "<7I",
+                    1,
+                    start,
+                    split,
+                    end,
+                    blend_u,
+                    align_u,
+                    1 if inverted else 0,
+                )
+                payload = body + struct.pack("<I", crc32_bytes(body))
+                st, _, _, _, _ = self.midi.mxe_request(1, 1, revision=cur["revision"], payload=payload)
+                if st != 0:
+                    raise IOError(f"Dual Chain rechazado por la GP-200 (status={st}).")
+                self._wait_idle()
+                chain = self._read_chain_usb() or {
+                    **cur,
+                    "enabled": True,
+                    "start": start,
+                    "split": split,
+                    "end": end,
+                }
+                self.last_chain = chain
+            else:
+                chain = cur
+                self.last_chain = chain
+            return self._build_state_payload(doc, chain, self.last_scene_info, pan=self.last_branch_pan)
+
+    def set_branch_pan(self, branch: int, value: int) -> dict:
+        """Goaltoday Firmware v0.8: Individual Pan A (branch=0) / Pan B (branch=1), -100..+100."""
+        if branch not in (0, 1):
+            raise ValueError("Rama inválida (0 = Chain A, 1 = Chain B).")
+        val = int(value)
+        if not (-100 <= val <= 100):
+            raise ValueError("Pan A/B debe estar entre -100 (L) y +100 (R).")
+        if self.offline_mode and self.offline_doc is not None:
+            if not self.offline_chain.get("enabled"):
+                raise RuntimeError("Activá Dual Chain antes de ajustar Pan A/B.")
+            self.offline_chain["panA" if branch == 0 else "panB"] = val
+            return self._build_offline_payload()
+        if not self.supports(4096):
+            raise RuntimeError("Tu firmware actual no expone Pan A/B (requiere Goaltoday Custom Firmware v0.8+).")
+        with self.midi.lock:
+            doc = self._read_active_doc()
+            self.last_preset = doc
+            slot = doc.index
+            payload = struct.pack("<BBbB", slot & 0xFF, branch & 0xFF, val, 0)
+            st, rev, a0, a1, p = self.midi.mxe_request(1, 3, payload=payload)
+            if st != 0 or len(p) != 4 or p[3] != 0 or a0 != 0 or a1 != 0 or rev != 0:
+                raise IOError(f"Pan A/B rechazado por la GP-200 (status={st}).")
+            ack_slot, ack_a, ack_b, _ = struct.unpack("<BbbB", p)
+            actual = self._read_branch_pan_usb(slot)
+            if (
+                actual is None
+                or ack_slot != slot
+                or (ack_a if branch == 0 else ack_b) != val
+                or (actual["panA"] if branch == 0 else actual["panB"]) != val
+            ):
+                raise IOError("No se pudo confirmar el cambio de Pan A/B en la GP-200.")
+            return self._build_state_payload(doc, self.last_chain, self.last_scene_info, pan=actual)
+
+    @staticmethod
+    def _build_replacement_records(slot: int, doc: PresetDocument) -> list[tuple[int, bytes]]:
+        recs = list(doc.snapshot_records())
+        out_recs: list[tuple[int, bytes]] = []
+        ctrls: dict[int, bytes] = {}
+        for rtype, val in recs:
+            buf = bytearray(val)
+            if rtype in (2, 8):
+                struct.pack_into("<H", buf, 0, slot & 0xFFFF)
+            if rtype == 15:
+                ctrls[buf[0]] = bytes(buf)
+                continue
+            out_recs.append((rtype, bytes(buf)))
+        for idx in range(8):
+            if idx in ctrls:
+                out_recs.append((15, ctrls[idx]))
+            else:
+                blank = bytearray(8)
+                blank[0] = idx
+                out_recs.append((15, bytes(blank)))
+        ctx = struct.pack("<BBH", 1, 0, slot & 0xFFFF)
+        rng = struct.pack("<HH", slot & 0xFFFF, slot & 0xFFFF)
+        return [(0, ctx), (1, rng)] + out_recs
+
+    @classmethod
+    def _patch_scene_snapshot_loop(cls, snap: bytes, pan_word: int, loop_word: int) -> bytes:
+        """Matches Goaltoday Mx42SceneSnapshot.WithLoopRouting(pan, loop)."""
+        patched = bytearray(snap)
+        has_base = struct.unpack_from("<I", patched, 32)[0] == 1
+        states = [3480]  # SceneLayout.LiveWords
+        if has_base:
+            states.append(2816)  # SceneLayout.BaseWords
+        for st_off in states:
+            struct.pack_into("<I", patched, st_off + 13 * 4, pan_word & 0xFFFFFFFF)
+            struct.pack_into("<I", patched, st_off + (15 + 13) * 4, loop_word & 0xFFFFFFFF)
+        new_crc = cls._scene_snapshot_crc(bytes(patched))
+        struct.pack_into("<I", patched, 36, new_crc)
+        return bytes(patched)
+
+    def set_chain_fx_loop(
+        self,
+        mode: str,
+        send_group: int = 2,
+        send_rank: int = 0,
+        ret_group: int = 2,
+        ret_rank: int = 0,
+    ) -> dict:
+        """Goaltoday Firmware v0.8: Concurrent CHAIN + FX Loop (Series / Parallel / Off) with SEND & RETURN endpoints."""
+        if self.offline_mode and self.offline_doc is not None:
+            if not self.offline_chain.get("enabled"):
+                raise RuntimeError("Activá Dual Chain antes de configurar CHAIN + FX Loop.")
+            self.offline_doc.patch_chain_fx_local(
+                mode=mode,
+                send_group=int(send_group),
+                send_rank=int(send_rank),
+                ret_group=int(ret_group),
+                ret_rank=int(ret_rank),
+                start=int(self.offline_chain["start"]),
+                split=int(self.offline_chain["split"]),
+                end=int(self.offline_chain["end"]),
+            )
+            return self._build_offline_payload()
+        if not self.connected:
+            raise RuntimeError("Conectá la GP-200 para aplicar CHAIN + FX Loop.")
+        with self.midi.lock:
+            latest = self._read_active_doc()
+            slot = latest.index
+            cur_chain = self._read_chain_usb() or latest.extract_dual_chain_local()
+            if latest.fx_loop_mode < 0x80 and cur_chain and cur_chain.get("enabled"):
+                self._wait_idle()
+                latest = self._read_active_doc()
+            if latest.fx_loop_mode < 0x80 and not (cur_chain and cur_chain.get("enabled")):
+                raise RuntimeError("Activá Dual Chain en el preset antes de usar CHAIN + FX Loop.")
+
+            st_cut = int(cur_chain["start"])
+            sp_cut = int(cur_chain["split"])
+            en_cut = int(cur_chain["end"])
+            sg = max(0, min(3, int(send_group)))
+            rg = max(0, min(3, int(ret_group)))
+            sr = max(0, min(chain_fx_group_len(st_cut, sp_cut, en_cut, sg), int(send_rank)))
+            rr = max(0, min(chain_fx_group_len(st_cut, sp_cut, en_cut, rg), int(ret_rank)))
+
+            desired = chain_fx_encode(
+                mode=mode,
+                send_group=sg,
+                send_rank=sr,
+                ret_group=rg,
+                ret_rank=rr,
+                start=st_cut,
+                split=sp_cut,
+                end=en_cut,
+            )
+            # Preflight backup before touching stored slot / scenes
+            ts = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+            bdir = os.path.join(BACKUP_ROOT, "chain-fx-loop", f"{ts}_{slot_label(slot)}")
+            os.makedirs(bdir, exist_ok=True)
+            try:
+                stored_before = self._read_saved_doc(slot)
+                with open(os.path.join(bdir, "stored-before.prst"), "wb") as f:
+                    f.write(stored_before.to_bytes())
+            except Exception:
+                pass
+            with open(os.path.join(bdir, "working-before.prst"), "wb") as f:
+                f.write(latest.to_bytes())
+
+            snap_before = None
+            snap_mode_before = None
+            orig_global_24 = None
+            if self.supports(16):
+                try:
+                    snap_before, _ = self._read_full_scene_snapshot_bytes()
+                    snap_mode_before = struct.unpack_from("<I", snap_before, 20)[0]
+                    with open(os.path.join(bdir, "scenes-before.bin"), "wb") as f:
+                        f.write(snap_before)
+                except Exception:
+                    snap_before = None
+            try:
+                st_recs = self._read_state_records()
+                orig_global_24 = parse_state_records(st_recs)["globalsMap"].get(24)
+            except Exception:
+                orig_global_24 = None
+
+            # Patch RoutingWord(1) on active preset copy and write full preset to slot
+            latest.set_routing_word(1, desired)
+            repl_records = self._build_replacement_records(slot, latest)
+            self.midi.write_records(repl_records)
+            time.sleep(0.18)
+
+            # Reload slot into active RAM so DSP adopts new CHAIN + FX Loop routing
+            self.midi.write_records([(0x1008, struct.pack("<HH", 0, slot))])
+            self._wait_idle()
+
+            # Preserve Scenes bank + updated pan/loop words if supported
+            if snap_before is not None and self.supports(32):
+                snap_presence = struct.unpack_from("<I", snap_before, 24)[0] if len(snap_before) >= 28 else 0
+                try:
+                    patched_snap = self._patch_scene_snapshot_loop(
+                        snap_before,
+                        pan_word=latest.routing_word(0),
+                        loop_word=desired,
+                    )
+                    _, live_rev = self._read_full_scene_snapshot_bytes()
+                    st, _, _, token, _ = self.midi.mxe_request(2, 2, revision=live_rev, arg0=len(patched_snap))
+                    if st == 0 and token != 0:
+                        for off in range(0, len(patched_snap), self.max_chunk):
+                            part = patched_snap[off : off + self.max_chunk]
+                            cst, _, _, _, _ = self.midi.mxe_request(
+                                2, 3, revision=live_rev, arg0=off, arg1=token, payload=part
+                            )
+                            if cst != 0:
+                                raise IOError(f"Error restaurando Escenas tras CHAIN+FX (offset {off}, status={cst}).")
+                        mst, _, _, _, _ = self.midi.mxe_request(2, 4, revision=live_rev, arg0=0, arg1=token)
+                        if mst != 0:
+                            raise IOError(f"Commit de Escenas tras CHAIN+FX rechazado (status={mst}).")
+                        self._wait_idle()
+                    try:
+                        restored_snap, _ = self._read_full_scene_snapshot_bytes()
+                        restored_mode = struct.unpack_from("<I", restored_snap, 20)[0]
+                        if restored_mode == 3 and snap_mode_before is not None and snap_mode_before != 3:
+                            self._scene_mailbox(slot, latest.get_effect(10)["code"], 1)
+                            self._wait_idle()
+                    except Exception:
+                        pass
+                except Exception:
+                    if snap_presence != 0:
+                        raise
+                if orig_global_24 is not None:
+                    try:
+                        cur_g24 = parse_state_records(self._read_state_records())["globalsMap"].get(24)
+                        if cur_g24 != orig_global_24:
+                            self.midi.write_records([(0x1008, struct.pack("<Hh", 24, int(orig_global_24)))])
+                            time.sleep(0.06)
+                    except Exception:
+                        pass
+
+            # Verify readback matches desired word
+            final_doc = self._read_active_doc()
+            saved_doc = self._read_saved_doc(slot)
+            if desired == 0:
+                ok_active = not chain_fx_decode(final_doc.routing_word(1))["enabled"]
+                ok_saved = not chain_fx_decode(saved_doc.routing_word(1))["enabled"]
+            else:
+                ok_active = final_doc.routing_word(1) == desired
+                ok_saved = saved_doc.routing_word(1) == desired
+            if not (ok_active and ok_saved):
+                raise IOError(
+                    f"La lectura posterior de CHAIN + FX Loop no coincide con lo enviado. Respaldo en: {bdir}"
+                )
+            self._last_admission_key = None
+            self.last_preset = final_doc
+            final_chain = self._read_chain_usb() or final_doc.extract_dual_chain_local()
+            self.last_chain = final_chain
+            pan = self._read_branch_pan_usb(slot) if self.supports(4096) else None
+            self.last_branch_pan = pan
+            return self._build_state_payload(final_doc, final_chain, self.last_scene_info, pan=pan)
 
     def scene_action(self, action: str, scene_index: int | None = None) -> dict:
         if self.offline_mode:
@@ -1096,6 +1524,196 @@ class Gp200Device:
                 "slots": self.list_nam_slots(),
             }
 
+    def _read_nam_record_locked(self, slot: int) -> tuple[str, int, int, bytes]:
+        """Read complete 7,548-byte NAM record from GP-200 (caller holds self.midi.lock)."""
+        if not (0 <= slot <= 31):
+            raise ValueError("Slot NAM fuera de rango (0..31).")
+        st, info_rev, sz, flags, hdr = self.midi.mxe_request(5, 0, arg0=slot)
+        if st != 0 or sz != NAM_RECORD_SIZE:
+            raise IOError(f"No se pudo leer info del slot NAM {slot+1:02d} (status={st}).")
+        cur_name = self.catalog.parse_nam_header(hdr, slot)
+        buf = bytearray(NAM_RECORD_SIZE)
+        for off in range(0, NAM_RECORD_SIZE, self.max_chunk):
+            rst, rrev, ra0, ra1, rp = self.midi.mxe_request(5, 5, revision=info_rev, arg0=slot, arg1=off)
+            if rst != 0 or rrev != info_rev or ra0 != slot or ra1 != off:
+                raise IOError(f"Error leyendo slot NAM {slot+1:02d} en offset {off} (status={rst}).")
+            buf[off : off + len(rp)] = rp
+        return cur_name, info_rev, flags, bytes(buf)
+
+    def rename_nam_slot(self, slot: int, name: str) -> dict:
+        """Goaltoday Firmware v0.8: Rename an installed NAM slot safely with backup & full readback verification."""
+        if not self.supports(512) or not self.supports(1024):
+            raise RuntimeError("El firmware no expone NamUpload + NamRecovery.")
+        clean_name = name.strip()
+        if not (0 <= slot <= 31):
+            raise ValueError("Slot NAM fuera de rango (0..31).")
+        with self.midi.lock:
+            doc = self._read_active_doc()
+            target_code = 0xEA0B0000 | slot
+            if any(doc.get_effect(m)["code"] == target_code for m in range(11)):
+                raise RuntimeError(
+                    f"El slot NAM {slot+1:02d} está seleccionado en el preset activo (incluso si está en bypass). "
+                    "Elegí otro modelo antes de renombrarlo."
+                )
+            cur_name, info_rev, flags, prev = self._read_nam_record_locked(slot)
+            if flags != 0:
+                raise RuntimeError(
+                    f"El slot NAM {slot+1:02d} está en uso o en transición (flags={flags}); no se renombró."
+                )
+            if not cur_name:
+                raise RuntimeError(f"El slot NAM {slot+1:02d} está vacío.")
+            record = self.catalog.rename_nam_record(prev, slot, clean_name)
+            if record == prev:
+                raise ValueError("El NAM ya tiene exactamente ese nombre.")
+            rec_crc = crc32_bytes(record)
+
+            ts = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+            bdir = os.path.join(BACKUP_ROOT, "NAM")
+            os.makedirs(bdir, exist_ok=True)
+            backup_file = os.path.join(bdir, f"{ts}_NAM{slot+1:02d}_rename_prev.bin")
+            with open(backup_file, "wb") as f:
+                f.write(prev)
+
+            # BEGIN
+            bst, brev, ba0, token, _ = self.midi.mxe_request(5, 1, revision=info_rev, arg0=slot, arg1=NAM_RECORD_SIZE)
+            if bst != 0 or brev != info_rev or ba0 != NAM_RECORD_SIZE or token == 0:
+                raise IOError(f"NAM BEGIN (renombrado) rechazado (status={bst}).")
+
+            # CHUNKS
+            for off in range(0, NAM_RECORD_SIZE, self.max_chunk):
+                part = record[off : off + self.max_chunk]
+                cst, crev, ca0, ca1, _ = self.midi.mxe_request(
+                    5, 2, revision=info_rev, arg0=off, arg1=token, payload=part
+                )
+                if cst != 0 or crev != info_rev or ca0 != off + len(part) or ca1 != token:
+                    raise IOError(f"NAM CHUNK (renombrado) rechazado en offset {off} (status={cst}).")
+
+            # COMMIT (single shot, 15s timeout, NO automatic retry)
+            mst, mrev, ma0, ma1, mp = self.midi.mxe_request(
+                5, 3, revision=info_rev, arg0=slot, arg1=token, timeout=15.0
+            )
+            if mst != 0 or mrev != rec_crc or ma0 != NAM_RECORD_SIZE or ma1 != slot or mp != record[:64]:
+                raise IOError(
+                    f"NAM COMMIT (renombrado) no confirmó el registro exacto (status={mst}). Respaldo en: {backup_file}"
+                )
+
+            # READBACK VERIFICATION
+            verify = bytearray(NAM_RECORD_SIZE)
+            for off in range(0, NAM_RECORD_SIZE, self.max_chunk):
+                vst, vrev, va0, va1, vp = self.midi.mxe_request(5, 5, revision=rec_crc, arg0=slot, arg1=off)
+                if vst != 0 or vrev != rec_crc or va0 != slot or va1 != off:
+                    raise IOError("Error en verificación readback tras renombrar el NAM.")
+                verify[off : off + len(vp)] = vp
+            if bytes(verify) != record:
+                raise IOError(f"La lectura posterior tras renombrar el NAM difiere. Respaldo en: {backup_file}")
+
+            self._refresh_nam_names()
+            return {
+                "ok": True,
+                "slot": slot,
+                "oldName": cur_name,
+                "name": clean_name,
+                "crc": f"0x{rec_crc:08X}",
+                "backupFile": backup_file,
+                "slots": self.list_nam_slots(),
+            }
+
+    def export_nam_slot(self, slot: int) -> tuple[str, bytes]:
+        """Read-only export of an installed NAM slot (.bin record) directly from the GP-200."""
+        if not self.connected or self.offline_mode:
+            raise RuntimeError("Conectá la GP-200 para leer los NAM instalados.")
+        if not self.supports(512):
+            raise RuntimeError("Este firmware no soporta lectura directa de NAM por USB.")
+        with self.midi.lock:
+            cur_name, _, _, raw = self._read_nam_record_locked(slot)
+            if not cur_name:
+                raise ValueError(f"El slot NAM {slot+1:02d} está vacío.")
+            safe = "".join(c if c.isalnum() or c in " _-" else "_" for c in cur_name).strip() or f"NAM{slot+1:02d}"
+            return f"NAM{slot+1:02d}_{safe}.bin", raw
+
+    def backup_all_nams(self) -> dict:
+        """Goaltoday v0.8 style backup: read all installed NAM models from GP-200 into folder + downloadable ZIP."""
+        if not self.connected or self.offline_mode:
+            raise RuntimeError("Conectá la GP-200 para respaldar los NAM instalados.")
+        if not self.supports(512):
+            raise RuntimeError("Este firmware no soporta lectura directa de NAM por USB.")
+        with self.midi.lock:
+            ts = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+            nam_root = os.path.join(BACKUP_ROOT, "NAM")
+            bdir = os.path.join(nam_root, f"gp200_nams_{ts}")
+            os.makedirs(bdir, exist_ok=True)
+            exported = []
+            zip_name = f"gp200_nams_{ts}.zip"
+            zip_path = os.path.join(nam_root, zip_name)
+            with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+                for s in range(32):
+                    st, info_rev, sz, flags, hdr = self.midi.mxe_request(5, 0, arg0=s)
+                    if st != 0 or sz != NAM_RECORD_SIZE:
+                        continue
+                    nm = self.catalog.parse_nam_header(hdr, s)
+                    if not nm:
+                        continue
+                    buf = bytearray(NAM_RECORD_SIZE)
+                    for off in range(0, NAM_RECORD_SIZE, self.max_chunk):
+                        rst, rrev, ra0, ra1, rp = self.midi.mxe_request(5, 5, revision=info_rev, arg0=s, arg1=off)
+                        if rst != 0 or rrev != info_rev or ra0 != s or ra1 != off:
+                            raise IOError(f"Error leyendo NAM {s+1:02d} ({nm}) en offset {off}.")
+                        buf[off : off + len(rp)] = rp
+                    raw = bytes(buf)
+                    safe = "".join(c if c.isalnum() or c in " _-" else "_" for c in nm).strip() or f"NAM{s+1:02d}"
+                    fname = f"NAM{s+1:02d}_{safe}.bin"
+                    with open(os.path.join(bdir, fname), "wb") as f:
+                        f.write(raw)
+                    zf.writestr(fname, raw)
+                    exported.append(
+                        {
+                            "slot": s,
+                            "slotLabel": f"NAM {s+1:02d}",
+                            "name": nm,
+                            "file": fname,
+                            "crc": f"0x{crc32_bytes(raw):08X}",
+                        }
+                    )
+                manifest = {
+                    "schema": "gp200-live-studio-nam-backup/v1",
+                    "createdAt": ts,
+                    "count": len(exported),
+                    "slots": exported,
+                }
+                manifest_json = json.dumps(manifest, indent=2, ensure_ascii=False)
+                with open(os.path.join(bdir, "manifest.json"), "w", encoding="utf-8") as f:
+                    f.write(manifest_json)
+                zf.writestr("manifest.json", manifest_json)
+            return {
+                "ok": True,
+                "count": len(exported),
+                "directory": bdir,
+                "zipName": zip_name,
+                "slots": exported,
+            }
+
+    def read_all_nam_records(self) -> list[tuple[int, str, bytes]]:
+        """Read-only dump of all occupied 7,548-byte NAM slots from the connected GP-200."""
+        if not self.connected or self.offline_mode or not self.supports(512):
+            return []
+        found: list[tuple[int, str, bytes]] = []
+        with self.midi.lock:
+            for s in range(32):
+                st, info_rev, sz, _, hdr = self.midi.mxe_request(5, 0, arg0=s)
+                if st != 0 or sz != NAM_RECORD_SIZE:
+                    continue
+                nm = self.catalog.parse_nam_header(hdr, s)
+                if not nm:
+                    continue
+                buf = bytearray(NAM_RECORD_SIZE)
+                for off in range(0, NAM_RECORD_SIZE, self.max_chunk):
+                    rst, rrev, ra0, ra1, rp = self.midi.mxe_request(5, 5, revision=info_rev, arg0=s, arg1=off)
+                    if rst != 0 or rrev != info_rev or ra0 != s or ra1 != off:
+                        raise IOError(f"Error leyendo NAM {s+1:02d} ({nm}) en offset {off}.")
+                    buf[off : off + len(rp)] = rp
+                found.append((s, nm, bytes(buf)))
+        return found
+
     # --- Library & Backups ---
     def read_library_range(self, start: int = 0, count: int = 32) -> list[dict]:
         start = max(0, min(255, start))
@@ -1142,6 +1760,202 @@ class Gp200Device:
                 json.dump(manifest, f, indent=2, ensure_ascii=False)
             return {"ok": True, "directory": bdir, "count": len(saved)}
 
+    # --- Native Presets + Scenes Full Backup (Background Job with Progress + ZIP) ---
+    def is_backup_running(self) -> bool:
+        with self._backup_lock:
+            return bool(self._backup_state.get("running"))
+
+    def get_presets_scenes_backup_status(self) -> dict:
+        with self._backup_lock:
+            st = dict(self._backup_state)
+        st["hasZip"] = bool(st.get("zipPath") and os.path.isfile(st["zipPath"]))
+        st.pop("zipPath", None)
+        return st
+
+    def cancel_presets_scenes_backup(self) -> dict:
+        self._backup_cancel.set()
+        return self.get_presets_scenes_backup_status()
+
+    def get_presets_scenes_backup_zip(self, name: str | None = None) -> tuple[str, bytes]:
+        if name:
+            safe = os.path.basename(name)
+            fp = os.path.join(BACKUP_ROOT, safe)
+        else:
+            with self._backup_lock:
+                fp = str(self._backup_state.get("zipPath") or "")
+                safe = os.path.basename(fp)
+        if not safe.lower().endswith(".zip") or not fp or not os.path.isfile(fp):
+            raise FileNotFoundError("Archivo ZIP de respaldo Presets + Escenas no encontrado.")
+        with open(fp, "rb") as f:
+            return safe, f.read()
+
+    def start_presets_scenes_backup(
+        self,
+        start: int = 0,
+        count: int = 256,
+        include_scenes: bool = True,
+    ) -> dict:
+        if self.offline_mode:
+            raise RuntimeError("Conectá la GP-200 en vivo para hacer el respaldo de Presets y Escenas.")
+        if not self.connected:
+            self.connect()
+        start = max(0, min(255, int(start)))
+        end = min(256, start + max(1, min(256, int(count))))
+        total = end - start
+        scenes_ok = bool(include_scenes and self.supports(16))
+
+        with self._backup_lock:
+            if self._backup_state.get("running"):
+                return self.get_presets_scenes_backup_status()
+            self._backup_cancel.clear()
+            self._backup_state = {
+                "running": True,
+                "done": False,
+                "cancelled": False,
+                "error": None,
+                "current": 0,
+                "total": total,
+                "pct": 0,
+                "currentLabel": "Iniciando respaldo...",
+                "scenesFound": 0,
+                "includeScenes": scenes_ok,
+                "directory": "",
+                "zipPath": "",
+                "zipName": "",
+            }
+
+        def worker():
+            ts = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+            bdir = os.path.join(BACKUP_ROOT, f"presets-scenes-{ts}")
+            zip_name = f"GP200_Presets_Escenas_{ts}.zip"
+            zip_path = os.path.join(BACKUP_ROOT, zip_name)
+            os.makedirs(bdir, exist_ok=True)
+            orig_slot = None
+            saved_entries = []
+            scenes_found = 0
+            try:
+                with self.midi.lock:
+                    orig_slot = self._read_active_doc().index
+
+                for idx_i, s in enumerate(range(start, end), start=1):
+                    if self._backup_cancel.is_set():
+                        with self._backup_lock:
+                            self._backup_state.update({
+                                "running": False,
+                                "cancelled": True,
+                                "currentLabel": f"Cancelado en {slot_label(s)} ({idx_i - 1}/{total}).",
+                                "directory": bdir,
+                            })
+                        return
+
+                    with self.midi.lock:
+                        doc = self._read_saved_doc(s)
+                        pos = slot_label(s)
+                        safe_name = "".join(c if c.isalnum() or c in " _-" else "_" for c in doc.name).strip() or "Preset"
+                        prst_fname = f"{pos}_{safe_name}.prst"
+                        prst_bytes = doc.to_bytes()
+                        with open(os.path.join(bdir, prst_fname), "wb") as f:
+                            f.write(prst_bytes)
+
+                        scene_fname = None
+                        has_scenes = False
+                        if scenes_ok:
+                            try:
+                                self.midi.write_records([(0x1008, struct.pack("<HH", 0, s))])
+                                self._wait_idle()
+                                snap_bytes, rev = self._read_full_scene_snapshot_bytes()
+                                presence = struct.unpack_from("<I", snap_bytes, 24)[0] if len(snap_bytes) >= 28 else 0
+                                has_scenes = presence != 0
+                                if has_scenes:
+                                    scenes_found += 1
+                                bundle = {
+                                    "schema": "gp200-mod-studio-scene/v1",
+                                    "exportedAt": datetime.datetime.now().isoformat(timespec="seconds"),
+                                    "slot": s,
+                                    "position": pos,
+                                    "name": doc.name,
+                                    "revision": rev,
+                                    "hasScenes": has_scenes,
+                                    "scenePresenceMask": presence,
+                                    "prstBase64": base64.b64encode(prst_bytes).decode("ascii"),
+                                    "sceneSnapshotBase64": base64.b64encode(snap_bytes).decode("ascii"),
+                                }
+                                scene_fname = f"{pos}_{safe_name}.gpscene"
+                                with open(os.path.join(bdir, scene_fname), "w", encoding="utf-8") as sf:
+                                    json.dump(bundle, sf, indent=2, ensure_ascii=False)
+                            except Exception:
+                                scene_fname = None
+
+                    saved_entries.append({
+                        "slot": s,
+                        "position": pos,
+                        "name": doc.name,
+                        "prstFile": prst_fname,
+                        "sceneFile": scene_fname,
+                        "hasScenes": has_scenes,
+                    })
+                    pct = int(round((idx_i / total) * 100))
+                    with self._backup_lock:
+                        self._backup_state.update({
+                            "current": idx_i,
+                            "pct": pct,
+                            "currentLabel": f"{pos} · {doc.name}",
+                            "scenesFound": scenes_found,
+                            "directory": bdir,
+                        })
+
+                manifest = {
+                    "schema": "gp200-mod-studio-full-backup/v1",
+                    "createdAt": ts,
+                    "start": start,
+                    "count": len(saved_entries),
+                    "includeScenes": scenes_ok,
+                    "presetsWithScenes": scenes_found,
+                    "capabilities": self.cap_list,
+                    "presets": saved_entries,
+                }
+                manifest_path = os.path.join(bdir, "manifest.json")
+                with open(manifest_path, "w", encoding="utf-8") as mf:
+                    json.dump(manifest, mf, indent=2, ensure_ascii=False)
+
+                with zipfile.ZipFile(zip_path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+                    for fname in sorted(os.listdir(bdir)):
+                        fpath = os.path.join(bdir, fname)
+                        if os.path.isfile(fpath):
+                            zf.write(fpath, arcname=fname)
+
+                with self._backup_lock:
+                    self._backup_state.update({
+                        "running": False,
+                        "done": True,
+                        "pct": 100,
+                        "currentLabel": f"Completado: {len(saved_entries)} presets · {scenes_found} con Escenas activas",
+                        "scenesFound": scenes_found,
+                        "directory": bdir,
+                        "zipPath": zip_path,
+                        "zipName": zip_name,
+                    })
+            except Exception as e:
+                with self._backup_lock:
+                    self._backup_state.update({
+                        "running": False,
+                        "error": str(e),
+                        "currentLabel": f"Error: {e}",
+                        "directory": bdir,
+                    })
+            finally:
+                if orig_slot is not None and scenes_ok:
+                    try:
+                        with self.midi.lock:
+                            self.midi.write_records([(0x1008, struct.pack("<HH", 0, orig_slot))])
+                            self._wait_idle()
+                            self.last_preset = self._read_active_doc()
+                    except Exception:
+                        pass
+
+        threading.Thread(target=worker, daemon=True, name="gp200-presets-scenes-backup").start()
+        return self.get_presets_scenes_backup_status()
+
     def export_active_prst(self) -> tuple[str, bytes]:
         if self.offline_mode and self.offline_doc is not None:
             safe = "".join(c if c.isalnum() or c in " _-" else "_" for c in self.offline_doc.name).strip() or "Preset"
@@ -1175,6 +1989,18 @@ class Gp200Device:
             parsed["activeFootswitchMode"] = active_tpl
             parsed["sceneFootswitches"] = scene_fs
             parsed["scenesSupported"] = self.supports(16)
+            self._usb_midi_in_ch = int(parsed["globalsMap"].get(16, 0))
+            parsed["system"] = {
+                "devPath": self.dev_path or "",
+                "firmwareMode": "Mod Goaltoday (MX42)" if self.capabilities else "Stock Valeton",
+                "capsMask": self.capabilities,
+                "capabilities": [name for bit, name in sorted(CAP_FLAGS.items()) if self.capabilities & bit],
+                "scenesSupported": self.supports(16),
+                "dualChainSupported": self.supports(8),
+                "branchPanSupported": self.supports(4096),
+                "namUploadSupported": self.supports(512),
+                "autoCabMatch": bool(parsed["globalsMap"].get(36, 0)),
+            }
             # Include MIDI CC reference list
             cc_path = os.path.join(self.catalog.data_dir, "midi-control-list.json")
             if os.path.isfile(cc_path):
@@ -1210,6 +2036,60 @@ class Gp200Device:
             self.midi.write_records([(0x1005, payload)])
             time.sleep(0.05)
             return self.get_settings()
+
+    def reset_eq_flat(self) -> dict:
+        """Reset Global EQ bands & cuts to flat factory defaults (preserves Master Volume)."""
+        defaults = [
+            (1, 19.0),
+            (8, 100.0), (10, 0.0), (9, 0.7),
+            (12, 500.0), (14, 0.0), (13, 0.7),
+            (16, 1000.0), (18, 0.0), (17, 0.7),
+            (20, 5000.0), (22, 0.0), (21, 0.7),
+            (28, 20001.0),
+        ]
+        with self.midi.lock:
+            if not self.connected:
+                self.connect()
+            for sel, val in defaults:
+                payload = struct.pack("<HHf", sel, 0, float(val))
+                self.midi.write_records([(0x1005, payload)])
+                time.sleep(0.018)
+            time.sleep(0.05)
+            return self.get_settings()
+
+    def send_midi_cc(self, cc: int, value: int, channel: int | None = None) -> dict:
+        if not (0 <= int(cc) <= 127 and 0 <= int(value) <= 127):
+            raise ValueError("MIDI CC y valor deben estar entre 0 y 127.")
+        with self.midi.lock:
+            if not self.connected:
+                self.connect()
+            if channel is None:
+                usb_ch = getattr(self, "_usb_midi_in_ch", 0)
+                ch0 = (usb_ch - 1) if 1 <= usb_ch <= 16 else 0
+            else:
+                ch0 = max(0, min(15, int(channel) - 1))
+            self.midi.send_cc(int(cc), int(value), ch0)
+            return {"ok": True, "cc": int(cc), "value": int(value), "channel": ch0 + 1}
+
+    def send_midi_cc_batch(self, messages: list[dict], channel: int | None = None) -> dict:
+        sent = []
+        with self.midi.lock:
+            if not self.connected:
+                self.connect()
+            if channel is None:
+                usb_ch = getattr(self, "_usb_midi_in_ch", 0)
+                ch0 = (usb_ch - 1) if 1 <= usb_ch <= 16 else 0
+            else:
+                ch0 = max(0, min(15, int(channel) - 1))
+            for m in messages:
+                cc = int(m["cc"])
+                val = int(m["value"])
+                if not (0 <= cc <= 127 and 0 <= val <= 127):
+                    raise ValueError("MIDI CC y valor deben estar entre 0 y 127.")
+                self.midi.send_cc(cc, val, ch0)
+                sent.append({"cc": cc, "value": val})
+                time.sleep(0.008)
+            return {"ok": True, "channel": ch0 + 1, "sent": sent}
 
     def set_footswitch_mode(self, mode: int) -> dict:
         """mode: 0=Patch, 1=Stomp, 2=User, 3=Scenes (Goaltoday MX42)."""
@@ -1763,8 +2643,11 @@ class Gp200Device:
         try:
             doc = self._read_active_doc()
             self.last_preset = doc
+            pan = None
             if self.supports(8) and doc.fx_loop_mode >= 0x80:
                 chain = self._read_chain_usb()
+                if chain and chain.get("enabled") and self.supports(4096):
+                    pan = self._read_branch_pan_usb(doc.index)
             else:
                 chain = {
                     "enabled": False,
@@ -1777,10 +2660,17 @@ class Gp200Device:
                     "revision": self.last_chain["revision"] if self.last_chain else 0,
                 }
                 self.last_chain = chain
+                self.last_branch_pan = None
             scene = self._read_scene_state(doc)
-            payload = self._build_state_payload(doc, chain, scene)
-            # Compact fingerprint of active slot + preset bytes + active scene + dual chain
-            fp = f"{doc.index}:{crc32_bytes(doc.to_bytes()):08x}:{scene.get('status') if scene else -1}:{int(bool(chain and chain.get('enabled')))}"
+            payload = self._build_state_payload(doc, chain, scene, pan=pan)
+            # Compact fingerprint of active slot + preset bytes + active scene + dual chain + pan A/B + chain FX loop
+            pan_fp = f"{pan['panA']},{pan['panB']}" if pan else "none"
+            fp = (
+                f"{doc.index}:{crc32_bytes(doc.to_bytes()):08x}:"
+                f"{scene.get('status') if scene else -1}:"
+                f"{int(bool(chain and chain.get('enabled')))}:"
+                f"{pan_fp}:{doc.routing_word(1):08x}"
+            )
             if fp != self._last_poll_fp:
                 self._last_poll_fp = fp
                 self._bump_revision(payload)

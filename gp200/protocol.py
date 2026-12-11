@@ -34,6 +34,7 @@ CAP_FLAGS = {
     512: "NamUpload",
     1024: "NamRecovery",
     2048: "CabMap",
+    4096: "BranchPan",
 }
 
 
@@ -94,20 +95,49 @@ def _winmm_find_ports() -> tuple[int, int, str]:
     return in_idx, out_idx, f"WinMM:{dev_name}"
 
 
+def _card_usb_pid(card_path: str) -> tuple[str, str]:
+    cur = os.path.realpath(os.path.join(card_path, "device"))
+    for _ in range(8):
+        vid_p = os.path.join(cur, "idVendor")
+        pid_p = os.path.join(cur, "idProduct")
+        if os.path.isfile(vid_p) and os.path.isfile(pid_p):
+            try:
+                vid = open(vid_p, "r", encoding="utf-8", errors="ignore").read().strip().lower()
+                pid = open(pid_p, "r", encoding="utf-8", errors="ignore").read().strip().lower()
+                return vid, pid
+            except OSError:
+                return "", ""
+        parent = os.path.dirname(cur)
+        if parent == cur:
+            break
+        cur = parent
+    return "", ""
+
+
 def find_gp200_midi() -> str:
     if IS_WINDOWS:
         _, _, label = _winmm_find_ports()
         return label
+    saw_bootloader = False
     for card_path in sorted(glob.glob("/sys/class/sound/card*")):
+        vid, pid = _card_usb_pid(card_path)
+        if vid == "84ef" and pid == "002b":
+            saw_bootloader = True
+            continue
         id_file = os.path.join(card_path, "id")
         if os.path.exists(id_file):
             with open(id_file, "r", encoding="utf-8", errors="ignore") as f:
                 cid = f.read().strip()
-            if "GP200" in cid.upper() or "GP-200" in cid.upper():
+            if (vid == "84ef" and pid == "002a") or "GP200" in cid.upper() or "GP-200" in cid.upper():
                 num = os.path.basename(card_path).replace("card", "")
                 dev = f"/dev/snd/midiC{num}D0"
                 if os.path.exists(dev):
                     return dev
+    if saw_bootloader:
+        raise FileNotFoundError(
+            "La GP-200 está conectada en Modo Update / Bootloader (84EF:002B), no en Modo Normal. "
+            "Usá la pestaña Firmware para flashear o reiniciá la pedalera normalmente."
+        )
     raise FileNotFoundError("No se detectó la Valeton GP-200 por USB-MIDI (/dev/snd/midiC*D0).")
 
 
@@ -340,6 +370,14 @@ class _WinMmMidiBackend:
         if rc != 0:
             raise IOError(f"WinMM midiOutLongMsg falló (código {rc})")
 
+    def write_short(self, status: int, data1: int, data2: int):
+        if not self.h_out.value:
+            raise IOError("Puerto MIDI Windows cerrado")
+        msg = (status & 0xFF) | ((data1 & 0x7F) << 8) | ((data2 & 0x7F) << 16)
+        rc = self.winmm.midiOutShortMsg(self.h_out, msg)
+        if rc != 0:
+            raise IOError(f"WinMM midiOutShortMsg falló (código {rc})")
+
     def read(self, timeout: float = 0.1) -> bytes:
         try:
             return self.rx_queue.get(timeout=timeout)
@@ -449,6 +487,20 @@ class RawMidiTransport:
                 self.close()
                 raise IOError(f"Se desconectó el puerto MIDI: {e}") from e
             sent += n
+
+    def send_cc(self, cc: int, value: int, channel: int = 0):
+        with self.lock:
+            if (IS_WINDOWS and self.winmm is None) or (not IS_WINDOWS and self.fd is None):
+                self.open()
+            status = 0xB0 | (int(channel) & 0x0F)
+            d1 = int(cc) & 0x7F
+            d2 = int(value) & 0x7F
+            if IS_WINDOWS:
+                if self.winmm is None:
+                    raise IOError("Puerto MIDI Windows cerrado")
+                self.winmm.write_short(status, d1, d2)
+            else:
+                self._write_all(bytes([status, d1, d2]))
 
     def exchange_frames(
         self,

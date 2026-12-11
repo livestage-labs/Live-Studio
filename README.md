@@ -14,7 +14,7 @@
     <img src="https://img.shields.io/badge/Portal_Oficial-Descargar-D71921?style=for-the-badge&logo=githubpages&logoColor=white" alt="Portal Oficial de Descargas" />
   </a>
   <a href="https://livestage-labs.github.io/">
-    <img src="https://img.shields.io/badge/Versi%C3%B3n-v1.7.2-10b981?style=for-the-badge" alt="Versión v1.7.2" />
+    <img src="https://img.shields.io/badge/Versi%C3%B3n-v1.8.0-10b981?style=for-the-badge" alt="Versión v1.8.0" />
   </a>
   <img src="https://img.shields.io/badge/Plataformas-Windows_%C2%B7_Linux_%C2%B7_Android-0ea5e9?style=for-the-badge" alt="Windows · Linux · Android" />
   <br/>
@@ -23,6 +23,31 @@
 
 > [!WARNING]
 > **Proyecto experimental en desarrollo activo:** Live Studio es un proyecto experimental que todavía se encuentra en desarrollo continuo, por lo que puede contener bugs, errores inesperados o cambios entre versiones. Se recomienda hacer un **backup completo de tus presets** antes de realizar cambios importantes o pruebas de firmware.
+
+---
+
+## Novedades y cambios en v1.8.0
+
+- **Soporte completo para Goaltoday Custom Firmware v0.8**:
+  - **Pan A / Pan B independiente (`-100` L a `+100` R)** para ramas paralelas en PC y Android.
+  - **CHAIN + FX Loop externo simultáneo** (*En Serie* o *En Paralelo*) con posicionamiento visual de pines `↑ SEND` y `↓ RETURN`, auto-validación de orden y preservación segura de Escenas.
+  - **Gestión avanzada de los 32 slots NAM**: renombrado directo en la GP-200, exportación individual `.bin` y respaldo masivo de todos los NAM instalados en `.zip`.
+- **Actualizador nativo de Firmware para Linux (1 clic)**:
+  - Flasheo directo por ALSA rawmidi (`84EF:002B`) sin Windows ni máquinas virtuales, con verificación estricta de contenedores `FRMW` y paso automático a Modo Update.
+  - Descarga automática del **último Mod Goaltoday** (con opción para **conservar tus NAMs instalados**) o del **Firmware Stock oficial de Valeton** para volver a fábrica, además de carga manual de archivos `.bin` y biblioteca local.
+- **Rediseño visual y fluidez en Dual Chain**:
+  - Nueva vista de **2 carriles paralelos reales** (*Entrada* → *Cadena A / Cadena B* → *Salida*) con conectores Y-Split/Y-Merge.
+  - **Arrastrar y soltar a 60fps** entre cadenas con barra luminosa de inserción, indicador de rama destino y guardado atómico sin parpadeos.
+  - Panel de mezcla flotante y menús desplegables de Entrada/Salida anclados al cursor, con actualizaciones optimistas instantáneas.
+- **Apartado Global equipado por completo (PC y Android)**:
+  - Todos los ajustes globales de la GP-200 (incluyendo **Volumen Maestro** en I/O y **Reset Plano** de 1 clic en Global EQ).
+  - Nueva sección **Looper, Afinador & Control en Vivo** por MIDI CC oficial: Afinador ON/OFF, Tap Tempo, Tempo Global (40–250 BPM), control completo del Looper hardware, Pedal EXP 1 (`A/B`) y botones táctiles **CTRL 1–8**.
+  - Tarjeta de **Sistema & Diagnóstico GP-200** (puerto USB, modo de firmware y capacidades MX42 activas) y tabla MIDI CC interactiva.
+- **Backup nativo de Presets + Escenas**:
+  - Nuevo botón **Backup Presets + Escenas** en Librería (PC y Android) con progreso en vivo, cancelación y descarga `.zip` con todos los `.prst` y `.gpscene`.
+- **Pestaña NAM reorganizada e interfaz 100% SVG**:
+  - Vista NAM dividida limpiamente en **Mis NAMs (GP-200 & PC)**, **Cabinas IR (.wav · 01–20)** con curva de frecuencia integrada y **Explorar TONE3000**.
+  - Todos los emojis de la interfaz (PC y móvil) reemplazados por **íconos SVG monocromáticos** uniformes para un acabado profesional.
 
 ---
 
@@ -87,11 +112,11 @@
 - **Exportación e importación real de archivos `.prst`** (formato nativo 1224 bytes de Valeton GP-200) y respaldos `.json`.
 - **Sincronización bidireccional PC ↔ Android**: editá presets offline en el celular y sincronizalos como `.prst` reales hacia tu computadora o probalos en vivo en la GP-200 sin sobrescribir ningún slot.
 
-### Configuración Global, Ritmos y Custom Firmware Studio
-- **Global Settings completos**: Volumen Maestro, Nivel/Modo de Entrada (`E.GT` / `A.GT`), `No CAB (L/R)`, Monitor USB, **Global EQ Paramétrico de 4 Bandas** con gráfica interactiva, **MIDI & Clock**, **Pedales de Expresión (EXP1/EXP2)**, **Quick Knobs**, **CTRL 1–8** y **Footswitches**.
+### Configuración Global, Ritmos y Actualizador de Firmware
+- **Global Settings completos**: Volumen Maestro, Nivel/Modo de Entrada (`E.GT` / `A.GT` / `Line`), `No CAB (L/R)`, Auto CAB Match, Audio USB 6-In/4-Out, **Global EQ Paramétrico de 4 Bandas** con gráfica interactiva y Reset Plano, **Looper, Afinador, EXP1 y CTRL 1–8 en vivo vía MIDI CC**, **MIDI & Clock**, **EXP2 / Footswitches Externos** y **Diagnóstico de Sistema GP-200**.
 - **Caja de ritmos (100 patrones)** con control de tempo y volumen desde PC y Android.
-- **Backup completo de los 256 presets** en un clic.
-- **Custom Firmware Studio**: personalización visual del binario de pantalla LCD emWin RLE, colores de LED SAVE y biblioteca local de firmwares `.bin` (Stock y Mod) con verificación SHA-256.
+- **Backup completo de los 256 presets + Escenas** (`.prst` + `.gpscene` + `.zip`) con progreso en vivo.
+- **Actualizador Nativo de Firmware Linux**: actualización en 1 clic a la última versión del Mod Goaltoday (conservando NAMs instalados) o al Firmware Stock oficial de Valeton, más soporte manual `.bin` y verificación `FRMW` + SHA-256.
 
 ### Idiomas y Actualizaciones Automáticas (OTA)
 - **3 idiomas completos al 100%**: **Español**, **English** y **Português** en toda la interfaz de PC y Android (incluyendo cuadros dinámicos, tooltips, placeholders y notificaciones).
@@ -110,8 +135,8 @@
 | Global Settings, Global EQ 4 bandas, Footswitches, IRs y Backups | Sí | Sí |
 | Escenas instantáneas (`BASE / A / B / C / D`) y `.gpscene` | — | Sí |
 | Carga nativa de capturas **NAM A2 Lite** (32 slots) | — | Sí |
-| **Dual Chain** (ruta paralela configurable + blend) | — | Sí |
-| **Custom Firmware Studio** (UI pantalla LCD + LEDs) | — | Sí |
+| **Dual Chain v0.8** (2 carriles paralelos, Pan A/B y CHAIN + FX Loop) | — | Sí |
+| **Actualizador nativo de Firmware Linux** (Auto Mod / Stock / `.bin`) | Sí | Sí |
 
 ---
 

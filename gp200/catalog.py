@@ -334,6 +334,27 @@ class Mx42Catalog:
         return bytes(rec)
 
     @staticmethod
+    def rename_nam_record(original_record: bytes, slot: int, new_name: str) -> bytes:
+        if not (0 <= slot <= 31):
+            raise ValueError("Slot NAM fuera de rango (0..31).")
+        clean_name = new_name.strip()
+        if not NAM_NAME_RE.match(clean_name):
+            raise ValueError("El nombre NAM debe tener 1–16 caracteres ASCII (letras, números, espacios, _ o -).")
+        if len(original_record) != NAM_RECORD_SIZE:
+            raise ValueError("Registro NAM de tamaño inválido.")
+        magic, sl, w_crc, arch = struct.unpack_from("<IIII", original_record, 0)
+        if magic != NAM_MAGIC or sl != slot or arch != NAM_ARCH:
+            raise ValueError("El registro NAM en la GP-200 está vacío o no coincide con el slot.")
+        weights = original_record[NAM_HEADER_SIZE : NAM_HEADER_SIZE + NAM_WEIGHT_BYTES]
+        if crc32_bytes(weights) != w_crc:
+            raise ValueError("El CRC de los pesos del NAM original no coincide; no se renombró por seguridad.")
+        renamed = bytearray(original_record)
+        renamed[16:48] = b"\x00" * 32
+        name_b = clean_name.encode("ascii")
+        renamed[16 : 16 + len(name_b)] = name_b
+        return bytes(renamed)
+
+    @staticmethod
     def parse_nam_header(header: bytes, slot: int) -> str:
         if len(header) != NAM_HEADER_SIZE:
             raise ValueError("Cabecera NAM de longitud inválida.")

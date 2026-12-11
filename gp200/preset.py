@@ -9,6 +9,97 @@ def slot_label(slot: int) -> str:
     return f"{slot // 4 + 1:02d}-{chr(ord('A') + (slot % 4))}"
 
 
+CHAIN_FX_SERIES = 0x58470000
+CHAIN_FX_PARALLEL = 0x58460000
+CHAIN_FX_GROUPS = ("IN", "A", "B", "OUT")
+
+
+def chain_fx_group_len(start: int, split: int, end: int, group: int) -> int:
+    if group == 0:
+        return start
+    if group == 1:
+        return split - start
+    if group == 2:
+        return end - split
+    if group == 3:
+        return 11 - end
+    return -1
+
+
+def chain_fx_valid_pair(send: int, ret: int) -> bool:
+    a, b = send >> 4, ret >> 4
+    sr, rr = send & 0x0F, ret & 0x0F
+    if not (0 <= a < 4 and 0 <= b < 4 and sr <= 11 and rr <= 11):
+        return False
+    return send <= ret if a == b else (a != 3 and b != 0)
+
+
+def chain_fx_mode_tag(word: int) -> int:
+    tag = word & 0xFFFF0000
+    if tag in (CHAIN_FX_SERIES, CHAIN_FX_PARALLEL) and chain_fx_valid_pair(word & 0xFF, (word >> 8) & 0xFF):
+        return tag
+    return 0
+
+
+def chain_fx_decode(word: int) -> dict:
+    tag = chain_fx_mode_tag(word)
+    if tag == 0:
+        return {
+            "enabled": False,
+            "mode": "off",
+            "sendGroup": 2,
+            "sendRank": 0,
+            "returnGroup": 2,
+            "returnRank": 0,
+            "word": word & 0xFFFFFFFF,
+        }
+    send = word & 0xFF
+    ret = (word >> 8) & 0xFF
+    return {
+        "enabled": True,
+        "mode": "series" if tag == CHAIN_FX_SERIES else "parallel",
+        "sendGroup": send >> 4,
+        "sendRank": send & 0x0F,
+        "returnGroup": ret >> 4,
+        "returnRank": ret & 0x0F,
+        "word": word & 0xFFFFFFFF,
+    }
+
+
+def chain_fx_encode(
+    mode: str,
+    send_group: int,
+    send_rank: int,
+    ret_group: int,
+    ret_rank: int,
+    start: int,
+    split: int,
+    end: int,
+) -> int:
+    m = (mode or "off").strip().lower()
+    if m in ("off", "none", "chain", "0"):
+        return 0
+    if m == "series":
+        tag = CHAIN_FX_SERIES
+    elif m == "parallel":
+        tag = CHAIN_FX_PARALLEL
+    else:
+        raise ValueError(f"Modo CHAIN+FX inválido: {mode} (usa off, series o parallel).")
+    if not (0 <= send_group < 4 and 0 <= ret_group < 4):
+        raise ValueError("Grupo SEND/RETURN fuera de rango (0..3).")
+    s_max = chain_fx_group_len(start, split, end, send_group)
+    r_max = chain_fx_group_len(start, split, end, ret_group)
+    if not (0 <= send_rank <= s_max):
+        raise ValueError(f"Posición SEND fuera de rango para {CHAIN_FX_GROUPS[send_group]} (0..{s_max}).")
+    if not (0 <= ret_rank <= r_max):
+        raise ValueError(f"Posición RETURN fuera de rango para {CHAIN_FX_GROUPS[ret_group]} (0..{r_max}).")
+    send = (send_group << 4) | send_rank
+    ret = (ret_group << 4) | ret_rank
+    if not chain_fx_valid_pair(send, ret):
+        raise ValueError("Orden SEND/RETURN inválido: SEND debe ir antes o igual que RETURN (sin cruzar OUT→IN).")
+    return tag | (ret << 8) | send
+
+
 class PresetDocument:
     """Lossless wrapper around GP-200 .prst binary layout."""
 
@@ -264,15 +355,61 @@ class PresetDocument:
     def patch_algorithm_local(self, module: int, code: int, param_defs: list[dict] | None = None):
         _, off, _ = self._find(20, 72, lambda r: self.data[r[1] + 4] == module)
         struct.pack_into("<I", self.data, off + 8, int(code) & 0xFFFFFFFF)
-        # Preserve MX42 chain control words on module 10 (slots 13 & 14)
-        max_slot = 13 if module == 10 else 15
-        for i in range(max_slot):
-            struct.pack_into("<f", self.data, off + 12 + i * 4, 0.0)
+        # Preserve MX42 metadata words:
+        # - module 10 slots 13 & 14 (Dual Chain config & blend)
+        # - module 0 slot 13 (RoutingWord 0: Branch Pan A/B)
+        # - module 1 slot 13 (RoutingWord 1: CHAIN + FX Loop routing)
+        protected_slots = {13, 14} if module == 10 else ({13} if module in (0, 1) else set())
+        for i in range(15):
+            if i not in protected_slots:
+                struct.pack_into("<f", self.data, off + 12 + i * 4, 0.0)
         if param_defs:
             for pd in param_defs:
                 s = pd["slot"]
-                if 0 <= s < max_slot:
+                if 0 <= s < 15 and s not in protected_slots:
                     struct.pack_into("<f", self.data, off + 12 + s * 4, float(pd.get("default", 0.0)))
+
+    def routing_word(self, owner: int) -> int:
+        if owner not in (0, 1):
+            raise ValueError("RoutingWord solo existe en módulos 0 y 1.")
+        _, off, _ = self._find(20, 72, lambda r: self.data[r[1] + 4] == owner)
+        return struct.unpack_from("<I", self.data, off + 64)[0]
+
+    def set_routing_word(self, owner: int, word: int):
+        if owner not in (0, 1):
+            raise ValueError("RoutingWord solo existe en módulos 0 y 1.")
+        _, off, _ = self._find(20, 72, lambda r: self.data[r[1] + 4] == owner)
+        struct.pack_into("<I", self.data, off + 64, int(word) & 0xFFFFFFFF)
+
+    def extract_chain_fx_local(self) -> dict:
+        return chain_fx_decode(self.routing_word(1))
+
+    def patch_chain_fx_local(
+        self,
+        mode: str,
+        send_group: int,
+        send_rank: int,
+        ret_group: int,
+        ret_rank: int,
+        start: int | None = None,
+        split: int | None = None,
+        end: int | None = None,
+    ) -> int:
+        if start is None or split is None or end is None:
+            ch = self.extract_dual_chain_local()
+            start = ch["start"]
+            split = ch["split"]
+            end = ch["end"]
+        word = chain_fx_encode(mode, send_group, send_rank, ret_group, ret_rank, start, split, end)
+        self.set_routing_word(1, word)
+        return word
+
+    def snapshot_records(self) -> list[tuple[int, bytes]]:
+        out: list[tuple[int, bytes]] = []
+        for rtype, off, total_len in self.records:
+            if rtype in (2, 8, 12, 15, 16, 20):
+                out.append((rtype, bytes(self.data[off + 4 : off + total_len])))
+        return out
 
     def patch_ctrl_local(self, ctrl_slot: int, mask: int):
         for rtype, off, length in self.records:
@@ -440,6 +577,8 @@ class PresetDocument:
             "notes": self.notes,
             "chain": self.chain,
             "routingRaw": list(self.routing_raw),
+            "routingWords": [self.routing_word(0), self.routing_word(1)],
+            "chainFx": self.extract_chain_fx_local(),
             "controls": self.controls,
             "quickKnobs": self.quick_knobs,
             "expressions": self.expressions,

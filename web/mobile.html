@@ -1427,6 +1427,77 @@
           </div>
           <div class="knobs-grid" id="mKnobsGrid"></div>
         </div>
+
+        <!-- DUAL CHAIN & MOD 0.8 (PAN A/B + CHAIN + FX LOOP) -->
+        <div class="card" id="mDualCard" style="display:flex;flex-direction:column;gap:8px;">
+          <div class="row" style="justify-content:space-between;align-items:center;">
+            <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+              <span class="eyebrow">DUAL CHAIN · MOD 0.8</span>
+              <span class="hint" id="mDualBadge" style="font-weight:700;">OFF</span>
+            </div>
+            <button type="button" class="btn btn-sm" id="mDualToggleBtn">Mostrar</button>
+          </div>
+          <div id="mDualBody" class="hidden" style="display:flex;flex-direction:column;gap:10px;">
+            <div class="row" style="gap:6px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-sm" id="mDcEnableBtn" style="flex:1.2;">Activar Dual Chain</button>
+              <button type="button" class="btn btn-sm" id="mDcTplDualAmp" title="2 Amplis paralelos"><svg class="m-ico" viewBox="0 0 24 24"><polygon points="13 2 4 14 11 14 10 22 20 10 13 10 13 2"/></svg> 2 Amplis</button>
+              <button type="button" class="btn btn-sm" id="mDcTplWetDry" title="Wet / Dry"><svg class="m-ico" viewBox="0 0 24 24"><path d="M2 12c2-3 4-3 6 0s4 3 6 0 4-3 6 0"/><path d="M2 17c2-3 4-3 6 0s4 3 6 0 4-3 6 0"/></svg> Wet/Dry</button>
+              <button type="button" class="btn btn-sm" id="mDcInvertBtn" title="Invertir fase Cadena B">Ø Fase B</button>
+            </div>
+            <div style="padding:8px 10px;border-radius:12px;background:var(--bg);border:1px solid var(--s2);">
+              <div class="row" style="justify-content:space-between;margin-bottom:4px;">
+                <span class="eyebrow">BALANCE A / B</span>
+                <strong id="mDcBlendVal" style="font-size:11px;cursor:pointer;" title="Tocar para 50%">50%</strong>
+              </div>
+              <input type="range" id="mDcBlend" min="0" max="100" step="1" value="50" style="width:100%;">
+            </div>
+            <div class="row" style="gap:8px;flex-wrap:wrap;">
+              <div style="flex:1;min-width:130px;padding:8px 10px;border-radius:12px;background:var(--bg);border:1px solid var(--s2);">
+                <div class="row" style="justify-content:space-between;margin-bottom:4px;">
+                  <span class="eyebrow">PAN CHAIN A</span>
+                  <strong id="mDcPanAVal" style="font-size:11px;cursor:pointer;" title="Tocar para centrar">C</strong>
+                </div>
+                <input type="range" id="mDcPanA" min="-100" max="100" step="1" value="0" style="width:100%;">
+              </div>
+              <div style="flex:1;min-width:130px;padding:8px 10px;border-radius:12px;background:var(--bg);border:1px solid var(--s2);">
+                <div class="row" style="justify-content:space-between;margin-bottom:4px;">
+                  <span class="eyebrow">PAN CHAIN B</span>
+                  <strong id="mDcPanBVal" style="font-size:11px;cursor:pointer;" title="Tocar para centrar">C</strong>
+                </div>
+                <input type="range" id="mDcPanB" min="-100" max="100" step="1" value="0" style="width:100%;">
+              </div>
+            </div>
+            <div class="hint hidden" id="mDcStereoTip" style="font-size:11px;color:#fbbf24;"><svg class="m-ico" viewBox="0 0 24 24"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg> Mod 0.8: Usá un bloque estéreo real después del punto END para conservar el estéreo.</div>
+            <div style="padding:8px 10px;border-radius:12px;background:var(--bg);border:1px solid var(--s2);display:flex;flex-direction:column;gap:8px;">
+              <div class="row" style="justify-content:space-between;align-items:center;">
+                <span class="eyebrow">CHAIN + FX LOOP</span>
+                <button type="button" class="btn btn-primary btn-sm" id="mBtnApplyChainFx">Aplicar FX</button>
+              </div>
+              <select id="mDcFxMode" style="width:100%;">
+                <option value="off">Solo CHAIN (FX Loop apagado)</option>
+                <option value="series">CHAIN + FX Loop · Serie</option>
+                <option value="parallel">CHAIN + FX Loop · Paralelo</option>
+              </select>
+              <div class="row" style="gap:6px;">
+                <div style="flex:1;display:flex;flex-direction:column;gap:4px;">
+                  <span class="eyebrow" style="color:#60a5fa;">↑ SEND</span>
+                  <div class="row" style="gap:4px;">
+                    <select id="mDcFxSendGroup" style="flex:1;"><option value="0">IN</option><option value="1">A</option><option value="2" selected>B</option><option value="3">OUT</option></select>
+                    <select id="mDcFxSendRank" style="flex:1;"></select>
+                  </div>
+                </div>
+                <div style="flex:1;display:flex;flex-direction:column;gap:4px;">
+                  <span class="eyebrow" style="color:#c084fc;">↓ RETURN</span>
+                  <div class="row" style="gap:4px;">
+                    <select id="mDcFxRetGroup" style="flex:1;"><option value="0">IN</option><option value="1">A</option><option value="2" selected>B</option><option value="3">OUT</option></select>
+                    <select id="mDcFxRetRank" style="flex:1;"></select>
+                  </div>
+                </div>
+              </div>
+              <div class="hint" id="mDcFxHint" style="font-size:11px;">Requiere Dual Chain activo.</div>
+            </div>
+          </div>
+        </div>
       </section>
 
       <!-- TAB 2: TONE3000 BROWSER (NAM A2 LITE + DIRECT FLASH TO GP-200) -->
@@ -1452,6 +1523,10 @@
             </select>
             <select id="mT3kSlotSel" style="flex:1;" title="Slot NAM destino en GP-200"></select>
           </div>
+          <div class="row" style="gap:6px;">
+            <button type="button" class="btn btn-sm" id="mBtnNamRename" style="flex:1;"><svg class="m-ico" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/></svg> Renombrar slot</button>
+            <button type="button" class="btn btn-sm" id="mBtnNamBackupAll" style="flex:1;"><svg class="m-ico" viewBox="0 0 24 24"><path d="M21 8v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8"/><rect x="1" y="3" width="22" height="5" rx="1"/><line x1="10" y1="12" x2="14" y2="12"/></svg> Respaldar NAMs (.zip)</button>
+          </div>
           <div class="row" style="justify-content:space-between;padding:6px 10px;border-radius:12px;background:var(--bg);border:1px solid var(--s2);">
             <label style="display:flex;align-items:center;gap:8px;font-size:12px;font-weight:700;cursor:pointer;">
               <input type="checkbox" id="mT3kOnlyLite">
@@ -1475,9 +1550,10 @@
 
       <!-- TAB 3: GLOBAL SETTINGS, IN/OUT, GLOBAL EQ & DRUM MACHINE -->
       <section class="page" id="pg-io">
-        <div class="conn-tabs" id="mGlobalSubTabs" style="grid-template-columns:repeat(4,1fr);">
+        <div class="conn-tabs" id="mGlobalSubTabs" style="grid-template-columns:repeat(5,1fr);">
           <button type="button" class="conn-tab active" data-gsub="io"><span><svg class="m-ico" viewBox="0 0 24 24"><line x1="4" y1="6" x2="20" y2="6"/><circle cx="9" cy="6" r="2"/><line x1="4" y1="12" x2="20" y2="12"/><circle cx="15" cy="12" r="2"/><line x1="4" y1="18" x2="20" y2="18"/><circle cx="11" cy="18" r="2"/></svg></span>IN/OUT</button>
           <button type="button" class="conn-tab" data-gsub="eq"><span><svg class="m-ico" viewBox="0 0 24 24"><path d="M3 16c2.5 0 3.5-8 6-8s3.5 10 6 10 3.5-6 6-6"/></svg></span>EQ</button>
+          <button type="button" class="conn-tab" data-gsub="live"><span><svg class="m-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><polygon points="10 8 16 12 10 16 10 8"/></svg></span>Vivo</button>
           <button type="button" class="conn-tab" data-gsub="sys"><span><svg class="m-ico" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2.5"/><circle cx="12" cy="14" r="3"/><line x1="9" y1="7.5" x2="15" y2="7.5"/></svg></span>Pedalera</button>
           <button type="button" class="conn-tab" data-gsub="drum"><span><svg class="m-ico" viewBox="0 0 24 24"><ellipse cx="12" cy="8" rx="8" ry="3.5"/><path d="M4 8v8c0 1.9 3.6 3.5 8 3.5s8-1.6 8-3.5V8"/><line x1="9" y1="11.3" x2="9" y2="19"/><line x1="15" y1="11.3" x2="15" y2="19"/></svg></span>Ritmos</button>
         </div>
@@ -1549,6 +1625,81 @@
           </div>
         </div>
 
+        <!-- SUB 2B: LIVE HARDWARE CONTROL (TUNER, LOOPER, EXP1, CTRL 1-8 VIA MIDI CC) -->
+        <div class="conn-pane" id="gsub-live">
+          <div class="card" style="display:flex;flex-direction:column;gap:9px;">
+            <span class="eyebrow">AFINADOR &amp; NAVEGACIÓN (MIDI CC)</span>
+            <div class="row" style="gap:6px;">
+              <button type="button" class="btn btn-primary btn-sm" style="flex:1;" data-mcc="58" data-mval="127" data-mlbl="Afinador ON"><svg class="m-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/></svg> Afinador ON</button>
+              <button type="button" class="btn btn-sm" style="flex:1;" data-mcc="58" data-mval="0" data-mlbl="Afinador OFF">✕ Salir</button>
+              <button type="button" class="btn btn-amber btn-sm" style="flex:1;" data-mcc="75" data-mval="127" data-mlbl="Tap Tempo">TAP</button>
+            </div>
+            <div class="row" style="gap:6px;">
+              <button type="button" class="btn btn-sm" style="flex:1;" data-mcc="22" data-mval="127" data-mlbl="Bank −">◀ Bank</button>
+              <button type="button" class="btn btn-sm" style="flex:1;" data-mcc="23" data-mval="127" data-mlbl="Bank +">Bank ▶</button>
+              <button type="button" class="btn btn-sm" style="flex:1;" data-mcc="24" data-mval="127" data-mlbl="Patch −">◀ Patch</button>
+              <button type="button" class="btn btn-sm" style="flex:1;" data-mcc="25" data-mval="127" data-mlbl="Patch +">Patch ▶</button>
+            </div>
+          </div>
+
+          <div class="card" style="display:flex;flex-direction:column;gap:9px;">
+            <div class="row" style="justify-content:space-between;">
+              <span class="eyebrow">LOOPER HARDWARE GP-200</span>
+              <div class="row" style="gap:6px;">
+                <button type="button" class="btn btn-primary btn-sm" data-mcc="59" data-mval="127" data-mlbl="Looper ON">ON</button>
+                <button type="button" class="btn btn-sm" data-mcc="59" data-mval="0" data-mlbl="Looper OFF">OFF</button>
+              </div>
+            </div>
+            <div class="row" style="gap:6px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-red btn-sm" style="flex:1;" data-mcc="60" data-mval="127" data-mlbl="Looper Rec">● Rec</button>
+              <button type="button" class="btn btn-sm" style="flex:1;" data-mcc="61" data-mval="127" data-mlbl="Auto-Rec">Auto</button>
+              <button type="button" class="btn btn-ok btn-sm" style="flex:1;" data-mcc="62" data-mval="127" data-mlbl="Looper Play">▶ Play</button>
+              <button type="button" class="btn btn-sm" style="flex:1;" data-mcc="62" data-mval="0" data-mlbl="Looper Stop">■ Stop</button>
+              <button type="button" class="btn btn-sm" data-mcc="65" data-mval="127" data-mlbl="Borrar Loop"><svg class="m-ico" viewBox="0 0 24 24"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg></button>
+            </div>
+            <div class="row" style="gap:6px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-sm" style="flex:1;" data-mcc="63" data-mval="127" data-mlbl="Velocidad 1x">1× Vel</button>
+              <button type="button" class="btn btn-sm" style="flex:1;" data-mcc="63" data-mval="0" data-mlbl="Velocidad ½">½ Vel</button>
+              <button type="button" class="btn btn-sm" style="flex:1;" data-mcc="64" data-mval="127" data-mlbl="Forward">Normal</button>
+              <button type="button" class="btn btn-sm" style="flex:1;" data-mcc="64" data-mval="0" data-mlbl="Reverse">Reversa</button>
+              <button type="button" class="btn btn-sm" style="flex:1;" data-mcc="68" data-mval="127" data-mlbl="Looper Pre">Pre</button>
+              <button type="button" class="btn btn-sm" style="flex:1;" data-mcc="68" data-mval="0" data-mlbl="Looper Post">Post</button>
+            </div>
+            <div class="slider-item">
+              <div class="slider-top"><span>Vol. Grabación Looper</span><span class="slider-val" id="mLoopRecV">50%</span></div>
+              <input type="range" id="mLoopRecVol" min="0" max="100" step="1" value="50">
+            </div>
+            <div class="slider-item">
+              <div class="slider-top"><span>Vol. Reproducción Looper</span><span class="slider-val" id="mLoopPlayV">50%</span></div>
+              <input type="range" id="mLoopPlayVol" min="0" max="100" step="1" value="50">
+            </div>
+          </div>
+
+          <div class="card" style="display:flex;flex-direction:column;gap:9px;">
+            <div class="row" style="justify-content:space-between;">
+              <span class="eyebrow">PEDAL EXP 1 &amp; CTRL 1–8</span>
+              <div class="row" style="gap:6px;">
+                <button type="button" class="btn btn-sm" data-mcc="13" data-mval="0" data-mlbl="EXP1 A">EXP1 A</button>
+                <button type="button" class="btn btn-sm" data-mcc="13" data-mval="127" data-mlbl="EXP1 B">EXP1 B</button>
+              </div>
+            </div>
+            <div class="slider-item">
+              <div class="slider-top"><span>Pedal EXP 1 (CC 11)</span><span class="slider-val" id="mLiveExp1V">100%</span></div>
+              <input type="range" id="mLiveExp1" min="0" max="100" step="1" value="100">
+            </div>
+            <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:6px;">
+              <button type="button" class="btn btn-sm" data-mcc="69" data-mval="127" data-mlbl="CTRL 1">CTRL 1</button>
+              <button type="button" class="btn btn-sm" data-mcc="70" data-mval="127" data-mlbl="CTRL 2">CTRL 2</button>
+              <button type="button" class="btn btn-sm" data-mcc="71" data-mval="127" data-mlbl="CTRL 3">CTRL 3</button>
+              <button type="button" class="btn btn-sm" data-mcc="72" data-mval="127" data-mlbl="CTRL 4">CTRL 4</button>
+              <button type="button" class="btn btn-sm" data-mcc="76" data-mval="127" data-mlbl="CTRL 5">CTRL 5</button>
+              <button type="button" class="btn btn-sm" data-mcc="77" data-mval="127" data-mlbl="CTRL 6">CTRL 6</button>
+              <button type="button" class="btn btn-sm" data-mcc="78" data-mval="127" data-mlbl="CTRL 7">CTRL 7</button>
+              <button type="button" class="btn btn-sm" data-mcc="79" data-mval="127" data-mlbl="CTRL 8">CTRL 8</button>
+            </div>
+          </div>
+        </div>
+
         <!-- SUB 3: FULL GLOBAL PEDALBOARD SETTINGS -->
         <div class="conn-pane" id="gsub-sys">
           <div class="card" style="display:flex;flex-direction:column;gap:9px;">
@@ -1568,6 +1719,7 @@
             <div id="mGlobalSysList" style="display:flex;flex-direction:column;gap:8px;">
               <div class="hint">Conectate a tu PC con la GP-200 para leer la configuración global.</div>
             </div>
+            <div id="mSysInfoBox" class="hint" style="margin-top:4px;padding:8px 10px;border-radius:12px;background:var(--bg);border:1px solid var(--s2);font-size:11.5px;"></div>
           </div>
 
           <div class="card" style="display:flex;flex-direction:column;gap:8px;margin-top:8px;">
@@ -1620,6 +1772,21 @@
               <button class="btn" id="mBtnCloneCurrent" style="flex:1;"><svg class="m-ico" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg> Clonar actual</button>
             </div>
             <button class="btn btn-ok" id="mBtnSyncAllPc" style="width:100%;height:42px;">⬆ Pasar pendientes a mi PC (.prst)</button>
+          </div>
+
+          <div class="card" id="mBackupScenesCard" style="display:flex;flex-direction:column;gap:8px;">
+            <div class="row" style="justify-content:space-between;align-items:center;">
+              <div>
+                <span class="eyebrow">BACKUP NATIVO GP-200</span>
+                <div class="hint">Respalda los 256 presets + sus 4 Escenas (.prst + .gpscene + .zip).</div>
+              </div>
+            </div>
+            <div class="row" style="gap:6px;">
+              <button type="button" class="btn btn-primary btn-sm" id="mBtnBackupScenes" style="flex:1;"><svg class="m-ico" viewBox="0 0 24 24"><path d="M12 3l7 3v6c0 4.5-3 7.8-7 9-4-1.2-7-4.5-7-9V6l7-3z"/><polyline points="9 12 11 14 15 10"/></svg> Backup Presets + Escenas</button>
+              <button type="button" class="btn btn-sm hidden" id="mBtnBackupScenesCancel">Cancelar</button>
+              <a class="btn btn-ok btn-sm hidden" id="mBtnBackupScenesDl" href="#" download>⬇ .zip</a>
+            </div>
+            <div class="hint hidden" id="mBackupScenesStatus" style="font-size:11.5px;"></div>
           </div>
 
           <input type="text" id="mOffSearchInput" class="hidden" placeholder="Buscar en mis presets offline...">
@@ -1820,7 +1987,7 @@
         <button type="button" class="btn btn-sm" data-kstyle="classic" style="flex:1;">Clásico</button>
       </div>
 
-      <button type="button" class="btn btn-primary btn-sm hidden" id="mStyleTheoryColorsBtn" style="width:100%;">🎨 Colores de Acordes, Escalas y Círculo</button>
+      <button type="button" class="btn btn-primary btn-sm hidden" id="mStyleTheoryColorsBtn" style="width:100%;"><svg class="m-ico" viewBox="0 0 24 24"><circle cx="13.5" cy="6.5" r="1.5"/><circle cx="17.5" cy="10.5" r="1.5"/><circle cx="8.5" cy="7.5" r="1.5"/><circle cx="6.5" cy="12.5" r="1.5"/><path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.93 0 1.5-.67 1.5-1.5 0-.39-.15-.74-.39-1.01-.23-.26-.38-.61-.38-.99 0-.83.67-1.5 1.5-1.5H16c3.31 0 6-2.69 6-6 0-4.96-4.49-9-10-9z"/></svg> Colores de Acordes, Escalas y Círculo</button>
     </div>
   </div>
 
@@ -2059,7 +2226,7 @@
           const next = getOtaChannel() === "dev" ? "main" : "dev";
           try { localStorage.setItem(OTA_CHAN_KEY, next); } catch (_) {}
           haptic();
-          toast(next === "dev" ? "⚡ Modo Desarrollador activado (Canal DEV)" : "✓ Modo Desarrollador desactivado (Canal Estable)");
+          toast(next === "dev" ? "Modo Desarrollador activado (Canal DEV)" : "Modo Desarrollador desactivado (Canal Estable)");
           if (next === "dev") setTimeout(() => checkSilentCloudOta(), 500);
         }
       });
@@ -3562,7 +3729,11 @@
       if (isPcConnected()) {
         api("/api/nam/slots").then((r) => {
           const slots = r.slots || [];
-          sel.innerHTML = slots.map((s) => `<option value="${s.slot}">NAM ${String(s.slot + 1).padStart(2, "0")} · ${esc(s.used ? s.name : "(Libre)")}</option>`).join("");
+          M.namSlots = slots;
+          sel.innerHTML = slots.map((s) => {
+            const idx = s.index ?? s.slot ?? 0;
+            return `<option value="${idx}">NAM ${String(idx + 1).padStart(2, "0")} · ${esc(s.used ? s.name : "(Libre)")}</option>`;
+          }).join("");
         }).catch(() => {});
       }
     }
@@ -3851,9 +4022,114 @@
       });
     }
 
+    function mFmtPan(v) {
+      const n = Math.round(Number(v) || 0);
+      return n === 0 ? "C" : (n < 0 ? `L${Math.abs(n)}` : `R${n}`);
+    }
+    function mFxGroupLen(g, start, split, end) {
+      if (g === 0) return start;
+      if (g === 1) return Math.max(0, split - start);
+      if (g === 2) return Math.max(0, end - split);
+      return Math.max(0, 11 - end);
+    }
+    function mFillFxRanks(sel, g, start, split, end, desired) {
+      if (!sel) return;
+      const len = mFxGroupLen(g, start, split, end);
+      const val = Math.max(0, Math.min(len, Number(desired) || 0));
+      sel.innerHTML = "";
+      for (let i = 0; i <= len; i++) {
+        const o = document.createElement("option");
+        o.value = String(i);
+        o.textContent = String(i);
+        sel.appendChild(o);
+      }
+      sel.value = String(val);
+    }
+    function renderMobileDualV08() {
+      const card = $("mDualCard");
+      if (!card) return;
+      const dc = M.dev?.dualChain;
+      const connectedLive = isPcConnected() && !isOffline() && !!dc;
+      card.classList.toggle("hidden", !connectedLive);
+      if (!connectedLive) return;
+      const fx = dc.chainFx || { enabled: false, mode: "off", sendGroup: 2, sendRank: 0, returnGroup: 2, returnRank: 0 };
+      const fxTag = dc.enabled && fx.enabled ? (fx.mode === "series" ? " + FX SER" : " + FX PAR") : "";
+      $("mDualBadge").textContent = dc.enabled ? `ON (${dc.start}|${dc.split}|${dc.end})${fxTag}` : "OFF";
+      if ($("mDcEnableBtn")) {
+        $("mDcEnableBtn").textContent = dc.enabled ? "Desactivar Dual Chain" : "Activar Dual Chain";
+        $("mDcEnableBtn").className = "btn btn-sm " + (dc.enabled ? "btn-red" : "btn-primary");
+      }
+      if ($("mDcInvertBtn")) {
+        $("mDcInvertBtn").classList.toggle("btn-amber", !!dc.inverted);
+        $("mDcInvertBtn").disabled = !dc.enabled;
+      }
+      if ($("mDcBlend")) {
+        const b = Math.round(Number(dc.blend ?? 50));
+        $("mDcBlend").value = b;
+        $("mDcBlend").disabled = !dc.enabled;
+        if ($("mDcBlendVal")) $("mDcBlendVal").textContent = `${b}%`;
+      }
+      const panA = Math.max(-100, Math.min(100, Math.round(Number(dc.panA || 0))));
+      const panB = Math.max(-100, Math.min(100, Math.round(Number(dc.panB || 0))));
+      const panOk = !!dc.enabled && dc.branchPanSupported !== false;
+      $("mDcPanA").value = panA;
+      $("mDcPanA").disabled = !panOk;
+      $("mDcPanAVal").textContent = mFmtPan(panA);
+      $("mDcPanB").value = panB;
+      $("mDcPanB").disabled = !panOk;
+      $("mDcPanBVal").textContent = mFmtPan(panB);
+      $("mDcStereoTip").classList.toggle("hidden", !(dc.enabled && (panA !== 0 || panB !== 0)));
+
+      if (!M._dcFxDirty) {
+        $("mDcFxMode").value = fx.enabled ? fx.mode : "off";
+        $("mDcFxMode").disabled = !dc.enabled;
+        $("mDcFxSendGroup").value = String(fx.sendGroup ?? 2);
+        $("mDcFxRetGroup").value = String(fx.returnGroup ?? 2);
+        mFillFxRanks($("mDcFxSendRank"), Number(fx.sendGroup ?? 2), dc.start, dc.split, dc.end, fx.sendRank ?? 0);
+        mFillFxRanks($("mDcFxRetRank"), Number(fx.returnGroup ?? 2), dc.start, dc.split, dc.end, fx.returnRank ?? 0);
+        syncMobileFxUi("send", false);
+      }
+    }
+    function syncMobileFxUi(changedEnd = "send", markDirty = false) {
+      const dc = M.dev?.dualChain;
+      if (!dc || !$("mDcFxMode")) return;
+      if (markDirty) M._dcFxDirty = true;
+      const mode = $("mDcFxMode").value;
+      const isOn = !!dc.enabled && mode !== "off";
+      let sg = Number($("mDcFxSendGroup").value);
+      let rg = Number($("mDcFxRetGroup").value);
+      mFillFxRanks($("mDcFxSendRank"), sg, dc.start, dc.split, dc.end, $("mDcFxSendRank").value);
+      mFillFxRanks($("mDcFxRetRank"), rg, dc.start, dc.split, dc.end, $("mDcFxRetRank").value);
+      let sr = Number($("mDcFxSendRank").value);
+      let rr = Number($("mDcFxRetRank").value);
+      if (isOn) {
+        const s = (sg << 4) | sr, r = (rg << 4) | rr;
+        const ok = (sg === rg ? s <= r : (sg !== 3 && rg !== 0));
+        if (!ok) {
+          if (changedEnd === "send") {
+            rg = sg; $("mDcFxRetGroup").value = String(rg);
+            mFillFxRanks($("mDcFxRetRank"), rg, dc.start, dc.split, dc.end, sr);
+            rr = Number($("mDcFxRetRank").value);
+          } else {
+            sg = rg; $("mDcFxSendGroup").value = String(sg);
+            mFillFxRanks($("mDcFxSendRank"), sg, dc.start, dc.split, dc.end, rr);
+            sr = Number($("mDcFxSendRank").value);
+          }
+        }
+      }
+      ["mDcFxSendGroup", "mDcFxSendRank", "mDcFxRetGroup", "mDcFxRetRank"].forEach((id) => ($(id).disabled = !isOn));
+      const s2 = (sg << 4) | sr, r2 = (rg << 4) | rr;
+      const valid = !isOn || (sg === rg ? s2 <= r2 : (sg !== 3 && rg !== 0));
+      $("mBtnApplyChainFx").disabled = !dc.enabled || !valid;
+      $("mDcFxHint").textContent = !dc.enabled
+        ? "Activá Dual Chain primero arriba para usar CHAIN + FX Loop."
+        : (!isOn ? "Solo CHAIN (FX Loop físico apagado)." : (valid ? "Listo para aplicar en la GP-200." : "Orden SEND/RETURN inválido."));
+    }
+
     function renderAll() {
       renderChainAndHeader();
       renderKnobDeck();
+      renderMobileDualV08();
       renderOfflineLibrary();
     }
 
@@ -4149,6 +4425,12 @@
         list.appendChild(grid);
       }
 
+      const sysBox = $("mSysInfoBox");
+      if (sysBox) {
+        const sys = s.system || {};
+        const caps = Array.isArray(sys.capabilities) ? sys.capabilities.join(" · ") : "";
+        sysBox.innerHTML = `<strong>${esc(sys.firmwareMode || "GP-200")}</strong>${sys.devPath ? ` · <code>${esc(sys.devPath)}</code>` : ""}${caps ? `<div style="margin-top:4px;opacity:0.85;">${esc(caps)}</div>` : ""}`;
+      }
       others.forEach((item) => {
         const box = document.createElement("div");
         box.className = "slider-item";
@@ -4331,7 +4613,7 @@
         if ($("mLsHdrSub")) $("mLsHdrSub").textContent = `@${esc(u?.username || "musico")}`;
       });
 
-      // Dedicated 5-tab Live Stage bottom dock (Canciones, Setlists, Acordes, Escalas, Banda ★)
+      // Dedicated 5-tab Live Stage bottom dock (Canciones, Setlists, Acordes, Escalas, Banda)
       const bnav = document.querySelector(".bnav");
       if (bnav) {
         bnav.innerHTML = `
@@ -4339,7 +4621,7 @@
           <button data-lssub="sets"><svg class="m-ico" viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><circle cx="4" cy="6" r="1.3"/><circle cx="4" cy="12" r="1.3"/><circle cx="4" cy="18" r="1.3"/></svg><span>Setlists</span></button>
           <button data-lssub="dict"><svg class="m-ico" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2.5"/><line x1="8" y1="4" x2="8" y2="20"/><line x1="14" y1="4" x2="14" y2="20"/><circle cx="11" cy="11" r="1.8"/></svg><span>Acordes</span></button>
           <button data-lssub="scales"><svg class="m-ico" viewBox="0 0 24 24"><path d="M3 17l4-4 4 2 5-6 5-2"/><circle cx="7" cy="13" r="1.5"/><circle cx="16" cy="9" r="1.5"/></svg><span>Escalas</span></button>
-          <button data-lssub="band"><svg class="m-ico" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg><span>Banda ★</span></button>
+          <button data-lssub="band"><svg class="m-ico" viewBox="0 0 24 24"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg><span>Banda</span></button>
         `;
         bnav.querySelectorAll("button[data-lssub]").forEach((b) => {
           b.addEventListener("click", () => {
@@ -4363,13 +4645,75 @@
       if (!isPcConnected()) return toast("Conectate a tu PC primero", true);
       toast("Reseteando Global EQ a plano (0 dB)...");
       try {
-        for (const [sel, val] of [[1, 19], [28, 20001], [10, 0], [14, 0], [18, 0], [22, 0]]) {
-          M.settings = await api("/api/settings/eq", { method: "POST", body: { selector: sel, value: val } });
-        }
+        M.settings = await api("/api/settings/eq-reset", { method: "POST", body: {} });
         renderMobileGlobalEq(M.settings);
         haptic();
         toast("Global EQ en plano (0 dB)");
       } catch (e) { toast(e.message, true); }
+    });
+
+    /* Live MIDI CC Controls (Tuner, Looper, EXP1, CTRL 1-8) */
+    async function mSendCc(cc, val, lbl = "") {
+      if (!isPcConnected()) return toast("Conectate a tu PC con la GP-200 primero", true);
+      try {
+        await api("/api/midi/cc", { method: "POST", body: { cc: Number(cc), value: Number(val) } });
+        haptic();
+        if (lbl) toast(lbl);
+      } catch (err) { toast(err.message, true); }
+    }
+    document.querySelectorAll("[data-mcc]").forEach((b) => {
+      b.addEventListener("click", () => mSendCc(b.dataset.mcc, b.dataset.mval, b.dataset.mlbl || b.textContent.trim()));
+    });
+    const bindMobileCcSlider = (slId, vId, cc, lbl) => {
+      const sl = $(slId), vl = $(vId);
+      if (!sl) return;
+      sl.addEventListener("input", () => { if (vl) vl.textContent = `${sl.value}%`; });
+      sl.addEventListener("change", () => mSendCc(cc, Number(sl.value), `${lbl} ${sl.value}%`));
+    };
+    bindMobileCcSlider("mLoopRecVol", "mLoopRecV", 66, "Looper Rec");
+    bindMobileCcSlider("mLoopPlayVol", "mLoopPlayV", 67, "Looper Play");
+    bindMobileCcSlider("mLiveExp1", "mLiveExp1V", 11, "EXP 1");
+
+    /* Native Presets + Escenas Backup from Mobile */
+    let _mBackupTimer = null;
+    function renderMobileBackupSt(st) {
+      const el = $("mBackupScenesStatus");
+      if (!el || !st) return;
+      el.classList.remove("hidden");
+      el.textContent = st.running
+        ? `${st.pct || 0}% · ${st.current}/${st.total} (${st.currentLabel || "..."}) · ${st.scenesFound || 0} con Escenas`
+        : (st.error ? `Error: ${st.error}` : (st.currentLabel || "Respaldo completado"));
+      $("mBtnBackupScenes").disabled = !!st.running;
+      $("mBtnBackupScenesCancel")?.classList.toggle("hidden", !st.running);
+      const dl = $("mBtnBackupScenesDl");
+      if (dl) {
+        dl.classList.toggle("hidden", !st.hasZip);
+        if (st.zipName) dl.href = apiBase() + `/api/backup/presets-scenes/download?name=${encodeURIComponent(st.zipName)}`;
+      }
+    }
+    async function pollMobileBackupSt() {
+      clearTimeout(_mBackupTimer);
+      try {
+        const st = await api("/api/backup/presets-scenes/status");
+        renderMobileBackupSt(st);
+        if (st.running) _mBackupTimer = setTimeout(pollMobileBackupSt, 600);
+        else if (st.done) toast(`Backup listo: ${st.total} presets (${st.scenesFound} con Escenas)`);
+      } catch (_) {}
+    }
+    $("mBtnBackupScenes")?.addEventListener("click", async () => {
+      if (!isPcConnected()) return toast("Conectate a tu PC con la GP-200 primero", true);
+      if (!confirm("¿Respaldar los 256 presets + Escenas (.prst + .gpscene + .zip)? Tarda ~25 s.")) return;
+      try {
+        const st = await api("/api/backup/presets-scenes/start", { method: "POST", body: { start: 0, count: 256, includeScenes: true } });
+        renderMobileBackupSt(st);
+        pollMobileBackupSt();
+      } catch (err) { toast(err.message, true); }
+    });
+    $("mBtnBackupScenesCancel")?.addEventListener("click", async () => {
+      try {
+        const st = await api("/api/backup/presets-scenes/cancel", { method: "POST", body: {} });
+        renderMobileBackupSt(st);
+      } catch (err) { toast(err.message, true); }
     });
     $("mFsModeSel").addEventListener("change", async (e) => {
       try {
@@ -4541,11 +4885,141 @@
     $("mFamSel").addEventListener("change", (e) => applyModelChange(Number(e.target.value), 0));
     $("mAlgoSel").addEventListener("change", (e) => applyModelChange(Number($("mFamSel").value), Number(e.target.value)));
 
-    /* TONE3000 */
+    /* TONE3000 & NAM v0.8 */
     $("mBtnT3kSearch").addEventListener("click", () => browseT3k("search"));
     $("mT3kQuery").addEventListener("keydown", (e) => { if (e.key === "Enter") browseT3k("search"); });
     document.querySelectorAll(".t3k-feed").forEach((b) => b.addEventListener("click", () => browseT3k(b.dataset.mode)));
     $("mBtnT3kWeb").addEventListener("click", () => openExternal("https://www.tone3000.com/search?architecture=2&sizes=lite"));
+    $("mBtnNamRename")?.addEventListener("click", async () => {
+      if (!isPcConnected()) return toast("Conectate a tu PC con la GP-200 para renombrar un slot NAM.", true);
+      const slot = Number($("mT3kSlotSel").value || 0);
+      const slotObj = (M.namSlots || []).find((s) => (s.index ?? s.slot) === slot);
+      const curName = slotObj?.name || "";
+      const next = prompt(`Nuevo nombre para NAM ${String(slot + 1).padStart(2, "0")} (1–16 caracteres ASCII):`, curName);
+      if (next === null) return;
+      const clean = next.trim();
+      if (!clean || clean.length > 16) return toast("Nombre inválido (1–16 ASCII).", true);
+      try {
+        toast(`Renombrando NAM ${String(slot + 1).padStart(2, "0")}...`);
+        const res = await api("/api/nam/rename", { method: "POST", body: { slot, name: clean }, timeout: 30000 });
+        initT3kSlots();
+        toast(`NAM renombrado a «${res.name}»`);
+      } catch (err) { toast(err.message, true); }
+    });
+    $("mBtnNamBackupAll")?.addEventListener("click", async () => {
+      if (!isPcConnected()) return toast("Conectate a tu PC con la GP-200 para respaldar los NAM.", true);
+      const btn = $("mBtnNamBackupAll");
+      btn.disabled = true;
+      try {
+        toast("Leyendo y respaldando todos los NAM de la GP-200...");
+        const res = await api("/api/nam/backup-all", { method: "POST", body: {}, timeout: 60000 });
+        if (!res.count) return toast("No hay NAMs instalados en la GP-200.", true);
+        toast(`${res.count} NAMs respaldados (${res.zipName})`);
+        const url = apiBase() + `/api/nam/backup-zip?name=${encodeURIComponent(res.zipName)}`;
+        const a = document.createElement("a");
+        a.href = url; a.download = res.zipName;
+        document.body.appendChild(a); a.click(); a.remove();
+      } catch (err) { toast(err.message, true); }
+      finally { btn.disabled = false; }
+    });
+
+    /* Dual Chain Mod 0.8 (Toggle + Blend + Phase + Pan A/B + CHAIN + FX Loop) */
+    $("mDualToggleBtn")?.addEventListener("click", () => {
+      const body = $("mDualBody");
+      const hidden = body.classList.toggle("hidden");
+      $("mDualToggleBtn").textContent = hidden ? "Mostrar" : "Ocultar";
+      if (hidden) M._dcFxDirty = false;
+    });
+    async function mCommitDual(overrides = {}, msg = "Dual Chain actualizado") {
+      const dc = M.dev?.dualChain;
+      if (!dc) return;
+      const body = {
+        enabled: !!dc.enabled,
+        start: Number(dc.start ?? 3),
+        split: Number(dc.split ?? 6),
+        end: Number(dc.end ?? 9),
+        blend: Number(dc.blend ?? 50),
+        align: Number(dc.align ?? 0),
+        inverted: !!dc.inverted,
+        ...overrides,
+      };
+      Object.assign(dc, body);
+      renderMobileDualV08();
+      try {
+        M.dev = await api("/api/chain/dual", { method: "POST", body });
+        renderAll();
+        haptic();
+        if (msg) toast(msg);
+      } catch (err) { toast(err.message, true); renderMobileDualV08(); }
+    }
+    $("mDcEnableBtn")?.addEventListener("click", () => {
+      const dc = M.dev?.dualChain;
+      if (!dc) return;
+      const next = !dc.enabled;
+      const needsSplit = next && (dc.split === dc.start || dc.end === dc.split);
+      mCommitDual(
+        needsSplit ? { enabled: true, start: 3, split: 6, end: 9 } : { enabled: next },
+        next ? "Dual Chain activado" : "Dual Chain desactivado"
+      );
+    });
+    $("mDcTplDualAmp")?.addEventListener("click", () => mCommitDual({ enabled: true, start: 3, split: 6, end: 9, blend: 50 }, "Plantilla 2 Amplis aplicada"));
+    $("mDcTplWetDry")?.addEventListener("click", () => mCommitDual({ enabled: true, start: 5, split: 8, end: 11, blend: 45 }, "Plantilla Wet / Dry aplicada"));
+    $("mDcInvertBtn")?.addEventListener("click", () => {
+      const dc = M.dev?.dualChain;
+      if (!dc || !dc.enabled) return;
+      mCommitDual({ inverted: !dc.inverted }, !dc.inverted ? "Fase B invertida (Ø)" : "Fase B normal");
+    });
+    $("mDcBlend")?.addEventListener("input", () => { if ($("mDcBlendVal")) $("mDcBlendVal").textContent = `${$("mDcBlend").value}%`; });
+    $("mDcBlend")?.addEventListener("change", () => mCommitDual({ blend: Number($("mDcBlend").value) }, `Balance A/B: ${$("mDcBlend").value}%`));
+    $("mDcBlendVal")?.addEventListener("click", () => { if (!$("mDcBlend").disabled) { $("mDcBlend").value = "50"; mCommitDual({ blend: 50 }, "Balance 50/50"); } });
+
+    async function mCommitPan(branch, val) {
+      const v = Math.round(Number(val) || 0);
+      if (M.dev?.dualChain) M.dev.dualChain[branch === 0 ? "panA" : "panB"] = v;
+      try {
+        M.dev = await api("/api/chain/pan", { method: "POST", body: { branch, value: v } });
+        renderMobileDualV08();
+        toast(`Pan ${branch === 0 ? "A" : "B"}: ${mFmtPan(v)}`);
+      } catch (err) { toast(err.message, true); renderMobileDualV08(); }
+    }
+    $("mDcPanA")?.addEventListener("input", () => { $("mDcPanAVal").textContent = mFmtPan($("mDcPanA").value); });
+    $("mDcPanA")?.addEventListener("change", () => mCommitPan(0, $("mDcPanA").value));
+    $("mDcPanAVal")?.addEventListener("click", () => { if (!$("mDcPanA").disabled) { $("mDcPanA").value = "0"; mCommitPan(0, 0); } });
+    $("mDcPanB")?.addEventListener("input", () => { $("mDcPanBVal").textContent = mFmtPan($("mDcPanB").value); });
+    $("mDcPanB")?.addEventListener("change", () => mCommitPan(1, $("mDcPanB").value));
+    $("mDcPanBVal")?.addEventListener("click", () => { if (!$("mDcPanB").disabled) { $("mDcPanB").value = "0"; mCommitPan(1, 0); } });
+
+    async function mApplyChainFx(overrideMode = null) {
+      const btn = $("mBtnApplyChainFx");
+      const mode = overrideMode ?? $("mDcFxMode").value;
+      btn.disabled = true;
+      try {
+        M.dev = await api("/api/chain/fx-loop", {
+          method: "POST",
+          body: {
+            mode,
+            sendGroup: Number($("mDcFxSendGroup").value),
+            sendRank: Number($("mDcFxSendRank").value),
+            returnGroup: Number($("mDcFxRetGroup").value),
+            returnRank: Number($("mDcFxRetRank").value),
+          },
+          timeout: 20000,
+        });
+        M._dcFxDirty = false;
+        renderAll();
+        haptic();
+        toast(mode === "off" ? "FX Loop desactivado" : "CHAIN + FX Loop aplicado");
+      } catch (err) { toast(err.message, true); }
+      finally { syncMobileFxUi("send", false); }
+    }
+    $("mDcFxMode")?.addEventListener("change", () => {
+      const wasActive = !!M.dev?.dualChain?.chainFx?.enabled;
+      syncMobileFxUi("send", true);
+      if ($("mDcFxMode").value === "off" && wasActive) mApplyChainFx("off");
+    });
+    ["mDcFxSendGroup", "mDcFxSendRank"].forEach((id) => $(id)?.addEventListener("change", () => syncMobileFxUi("send", true)));
+    ["mDcFxRetGroup", "mDcFxRetRank"].forEach((id) => $(id)?.addEventListener("change", () => syncMobileFxUi("ret", true)));
+    $("mBtnApplyChainFx")?.addEventListener("click", () => mApplyChainFx());
 
     /* IO / TAP / SAVE */
     async function handleMobileTapTempo() {

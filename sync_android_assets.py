@@ -24,19 +24,16 @@ def main():
     with open(os.path.join(ASSETS_WWW, "mobile.html"), "w", encoding="utf-8") as f:
         f.write(html)
 
-    # 2. Copy icon.svg, pedal-art.js, songbook.js & cloud-sync.js
-    shutil.copyfile(os.path.join(WEB_DIR, "icon.svg"), os.path.join(ASSETS_WWW, "icon.svg"))
-    shutil.copyfile(os.path.join(WEB_DIR, "pedal-art.js"), os.path.join(ASSETS_WWW, "pedal-art.js"))
-    shutil.copyfile(os.path.join(WEB_DIR, "songbook.js"), os.path.join(ASSETS_WWW, "songbook.js"))
-    if os.path.isfile(os.path.join(WEB_DIR, "cloud-sync.js")):
-        shutil.copyfile(os.path.join(WEB_DIR, "cloud-sync.js"), os.path.join(ASSETS_WWW, "cloud-sync.js"))
-    if os.path.isfile(os.path.join(WEB_DIR, "worship-pack.json")):
-        shutil.copyfile(os.path.join(WEB_DIR, "worship-pack.json"), os.path.join(ASSETS_WWW, "worship-pack.json"))
+    # 2. Copy icon.svg, pedal-art.js, i18n.js and optional assets if present
+    for rel_f in ("icon.svg", "pedal-art.js", "i18n.js", "songbook.js", "cloud-sync.js", "worship-pack.json"):
+        src_p = os.path.join(WEB_DIR, rel_f)
+        if os.path.isfile(src_p):
+            shutil.copyfile(src_p, os.path.join(ASSETS_WWW, rel_f))
 
     # 3. Export complete GP-200 catalog + exact UI hash matching app.py /api/mobile/version
     import hashlib
     ui_h = hashlib.sha256()
-    for rel_f in ("mobile.html", "pedal-art.js", "songbook.js", "cloud-sync.js", "icon.svg"):
+    for rel_f in ("mobile.html", "pedal-art.js", "i18n.js", "songbook.js", "cloud-sync.js", "icon.svg"):
         fp = os.path.join(WEB_DIR, rel_f)
         if os.path.isfile(fp):
             with open(fp, "rb") as f:

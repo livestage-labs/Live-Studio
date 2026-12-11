@@ -62,6 +62,39 @@
       "Este bloco não possui parâmetros editáveis (ou está em NONE).",
     ],
 
+    // Firmware v0.8 (Pan A/B, CHAIN + FX Loop, NAM Rename & Backup)
+    "Aplicar CHAIN + FX": ["Apply CHAIN + FX", "Aplicar CHAIN + FX"],
+    "MODO LOOP": ["LOOP MODE", "MODO LOOP"],
+    "Solo CHAIN (FX Loop apagado)": ["CHAIN only (FX Loop off)", "Apenas CHAIN (FX Loop desligado)"],
+    "CHAIN + FX Loop · Serie": ["CHAIN + FX Loop · Series", "CHAIN + FX Loop · Série"],
+    "CHAIN + FX Loop · Paralelo": ["CHAIN + FX Loop · Parallel", "CHAIN + FX Loop · Paralelo"],
+    "↑ SEND (GRUPO / POS.)": ["↑ SEND (GROUP / POS.)", "↑ SEND (GRUPO / POS.)"],
+    "↓ RETURN (GRUPO / POS.)": ["↓ RETURN (GROUP / POS.)", "↓ RETURN (GRUPO / POS.)"],
+    "Permite usar Dual Chain y el Loop de Efectos físico al mismo tiempo (requiere Dual Chain activo).": [
+      "Allows using Dual Chain and the physical FX Loop at the same time (requires Dual Chain enabled).",
+      "Permite usar Dual Chain e o FX Loop físico ao mesmo tempo (requer Dual Chain ativo).",
+    ],
+    "Slots NAM GP-200": ["GP-200 NAM Slots", "Slots NAM GP-200"],
+    "Mis NAMs (GP-200 & PC)": ["My NAMs (GP-200 & PC)", "Meus NAMs (GP-200 & PC)"],
+    "Cabinas IR (.wav · 01–20)": ["IR Cabinets (.wav · 01–20)", "Gabinetes IR (.wav · 01–20)"],
+    "Explorar TONE3000": ["Explore TONE3000", "Explorar TONE3000"],
+    "Respaldar GP-200": ["Backup GP-200", "Backup GP-200"],
+    "Respaldar todos (.zip)": ["Backup all (.zip)", "Backup de todos (.zip)"],
+    "↻ Leer 32 slots": ["↻ Read 32 slots", "↻ Ler 32 slots"],
+    "SLOT SELECCIONADO": ["SELECTED SLOT", "SLOT SELECIONADO"],
+    "NUEVO NOMBRE (1–16 ASCII)": ["NEW NAME (1–16 ASCII)", "NOVO NOME (1–16 ASCII)"],
+    "Renombrar slot": ["Rename slot", "Renomear slot"],
+    "Renombrar": ["Rename", "Renomear"],
+    "⬇ Exportar .bin": ["⬇ Export .bin", "⬇ Exportar .bin"],
+    "Leé los 32 slots instalados, renombrá capturas directo en la pedalera o hacé un respaldo completo (.zip / .bin).": [
+      "Read all 32 installed slots, rename captures directly on the pedal or make a complete backup (.zip / .bin).",
+      "Leia os 32 slots instalados, renomeie capturas direto na pedaleira ou faça um backup completo (.zip / .bin).",
+    ],
+    "Tocá «Leer 32 slots» para consultar los modelos NAM cargados en la GP-200.": [
+      "Click «Read 32 slots» to inspect the NAM models loaded on the GP-200.",
+      "Clique em «Ler 32 slots» para consultar os modelos NAM carregados na GP-200.",
+    ],
+
     // Gear Info
     "FICHA TÉCNICA · EMULACIÓN": ["TECH SHEET · EMULATION", "FICHA TÉCNICA · EMULAÇÃO"],
     "SONORIDAD": ["TONE CHARACTER", "SONORIDADE"],
@@ -662,7 +695,7 @@
     ", cloná tu sonido actual o importá un archivo": [", clone your current tone or import a file", ", clone seu timbre atual ou importe um arquivo"],
     ". Esta captura se convertirá automáticamente a": [". This capture will automatically convert to", ". Esta captura será convertida automaticamente para"],
     "para editar aunque la GP-200 no esté enchufada.": ["to edit even when the GP-200 is not plugged in.", "para editar mesmo sem a GP-200 conectada."],
-    "⚠ El bloque": ["⚠ Block", "⚠ O bloco"],
+    "El bloque": ["Block", "O bloco"],
     "Español": ["Español", "Español"],
     "Bloque CAB · Slots IR (01–20)": ["CAB Block · IR Slots (01–20)", "Bloco CAB · Slots IR (01–20)"],
     "Bloque NAM (Slots 01–32)": ["NAM Block (Slots 01–32)", "Bloco NAM (Slots 01–32)"],
@@ -681,8 +714,8 @@
     "Canal: Desarrollador (dev)": ["Channel: Developer (dev)", "Canal: Desenvolvedor (dev)"],
     "Consultando servidor OTA en la nube...": ["Checking cloud OTA server...", "Consultando servidor OTA na nuvem..."],
     "No se pudo leer version.json de la nube": ["Could not read cloud version.json", "Não foi possível ler version.json da nuvem"],
-    "⚡ Modo Desarrollador activado (Canal DEV)": ["⚡ Developer Mode enabled (DEV channel)", "⚡ Modo Desenvolvedor ativado (Canal DEV)"],
-    "✓ Modo Desarrollador desactivado (Canal Estable)": ["✓ Developer Mode disabled (Stable channel)", "✓ Modo Desenvolvedor desativado (Canal Estável)"],
+    "Modo Desarrollador activado (Canal DEV)": ["Developer Mode enabled (DEV channel)", "Modo Desenvolvedor ativado (Canal DEV)"],
+    "Modo Desarrollador desactivado (Canal Estable)": ["Developer Mode disabled (Stable channel)", "Modo Desenvolvedor desativado (Canal Estável)"],
     "Auto-actualización activada": ["Auto-update enabled", "Atualização automática ativada"],
     "Auto-actualización pausada": ["Auto-update paused", "Atualização automática pausada"],
     "Leyendo presets de la PC...": ["Reading presets from PC...", "Lendo presets do PC..."],
@@ -697,7 +730,7 @@
     EXACT.set(es.trim().toLowerCase(), { es, en: pair[0], pt: pair[1] });
   });
 
-  const PREFIX_RE = /^([●○↺↻⬇⬆✕‹›+＋▶⧉✨🔍📂🎛️🎸⚡✓⚠🎨·\s]*)(.*?)(\s*[▾▴→←↗]?)$/;
+  const PREFIX_RE = /^([●○↺↻⬇⬆✕‹›+＋▶⧉✓·\s]*)(.*?)(\s*[▾▴→←↗]?)$/;
 
   function translateString(raw, lang) {
     if (!raw || typeof raw !== "string") return raw;
