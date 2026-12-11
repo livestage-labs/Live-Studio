@@ -897,10 +897,14 @@ class Gp200Device:
             self.offline_doc.patch_chain_local(order)
             return self._build_offline_payload()
         with self.midi.lock:
-            doc = self.last_preset or self._read_active_doc()
+            doc = self._read_active_doc()
             rec_val = bytearray(doc.get_chain_record_value())
+            if self.last_chain and self.last_chain.get("enabled"):
+                rec_val[2] = int(self.last_chain["start"]) & 0x0F
+                rec_val[3] = int(self.last_chain["end"]) & 0x0F
             rec_val[4:15] = bytes(order)
             self.midi.write_records([(0, bytes(4)), (8, bytes(rec_val))])
+            self._wait_idle()
             doc.patch_chain_local(order)
             self.last_preset = doc
             return self._build_state_payload(doc, self.last_chain, self.last_scene_info)
@@ -958,8 +962,15 @@ class Gp200Device:
             )
             payload = body + struct.pack("<I", crc32_bytes(body))
             st, _, _, _, reply_p = self.midi.mxe_request(1, 1, revision=cur["revision"], payload=payload)
+            if st == 4:
+                time.sleep(0.06)
+                self._wait_idle()
+                cur2 = self._read_chain_usb()
+                if cur2 is not None:
+                    st, _, _, _, reply_p = self.midi.mxe_request(1, 1, revision=cur2["revision"], payload=payload)
             if st != 0:
-                raise IOError(f"Dual Chain rechazado por la GP-200 (status={st}).")
+                hint = " (revisá si el DSP o un cambio de Escena estaba en curso, o si los cortes chocan con el FX Loop)" if st == 4 else ""
+                raise IOError(f"Dual Chain rechazado por la GP-200 (status={st}){hint}.")
             self._wait_idle()
             doc = self._read_active_doc()
             self.last_preset = doc
@@ -979,7 +990,7 @@ class Gp200Device:
         align: int,
         inverted: bool,
     ) -> dict:
-        """Atomic chain order + Dual Chain cuts commit in a single USB lock & fast response."""
+        """Atomic Dual Chain cuts + chain order commit following exact MX42 LiveEditing order."""
         if sorted(order) != list(range(11)):
             raise ValueError("La cadena debe contener exactamente los 11 bloques (0..10).")
         if not (0 <= start <= split <= end <= 11):
@@ -1005,15 +1016,6 @@ class Gp200Device:
         if not self.supports(8):
             raise RuntimeError("Este firmware no expone el servicio USB de Dual Chain.")
         with self.midi.lock:
-            doc = self.last_preset or self._read_active_doc()
-            order_changed = doc.chain != order
-            if order_changed:
-                rec_val = bytearray(doc.get_chain_record_value())
-                rec_val[4:15] = bytes(order)
-                self.midi.write_records([(0, bytes(4)), (8, bytes(rec_val))])
-                doc.patch_chain_local(order)
-                self.last_preset = doc
-
             cur = self._read_chain_usb()
             if cur is None:
                 raise IOError("No se pudo leer el estado actual de Dual Chain.")
@@ -1023,6 +1025,7 @@ class Gp200Device:
                 or cur.get("split") != split
                 or cur.get("end") != end
             )
+            # 1. Apply MX42 CHAIN cuts FIRST (matches Goaltoday LiveEditing.ApplyCore order!)
             if cuts_changed:
                 blend_u = struct.unpack("<I", struct.pack("<f", float(blend)))[0]
                 align_u = struct.unpack("<I", struct.pack("<i", int(align)))[0]
@@ -1038,20 +1041,37 @@ class Gp200Device:
                 )
                 payload = body + struct.pack("<I", crc32_bytes(body))
                 st, _, _, _, _ = self.midi.mxe_request(1, 1, revision=cur["revision"], payload=payload)
+                if st == 4:
+                    time.sleep(0.06)
+                    self._wait_idle()
+                    cur2 = self._read_chain_usb()
+                    if cur2 is not None:
+                        st, _, _, _, _ = self.midi.mxe_request(1, 1, revision=cur2["revision"], payload=payload)
                 if st != 0:
-                    raise IOError(f"Dual Chain rechazado por la GP-200 (status={st}).")
+                    hint = " (el firmware rechazó el cambio de cortes en este estado)" if st == 4 else ""
+                    raise IOError(f"Dual Chain rechazado por la GP-200 (status={st}){hint}.")
                 self._wait_idle()
-                chain = self._read_chain_usb() or {
-                    **cur,
-                    "enabled": True,
-                    "start": start,
-                    "split": split,
-                    "end": end,
-                }
-                self.last_chain = chain
-            else:
-                chain = cur
-                self.last_chain = chain
+
+            # 2. Apply Record 8 chain order AFTER cuts, preserving the exact Start/End bytes!
+            doc = self._read_active_doc()
+            if doc.chain != order:
+                rec_val = bytearray(doc.get_chain_record_value())
+                rec_val[2] = start & 0x0F
+                rec_val[3] = end & 0x0F
+                rec_val[4:15] = bytes(order)
+                self.midi.write_records([(0, bytes(4)), (8, bytes(rec_val))])
+                self._wait_idle()
+                doc.patch_chain_local(order)
+
+            self.last_preset = doc
+            chain = self._read_chain_usb() or {
+                **cur,
+                "enabled": True,
+                "start": start,
+                "split": split,
+                "end": end,
+            }
+            self.last_chain = chain
             return self._build_state_payload(doc, chain, self.last_scene_info, pan=self.last_branch_pan)
 
     def set_branch_pan(self, branch: int, value: int) -> dict:
