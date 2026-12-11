@@ -21,8 +21,8 @@
     }
     body.light-mode {
       color-scheme: light;
-      --bg: #e5d5b0; --s1: #f0e3c4; --s2: #dccaa0; --s3: #c3ac7c;
-      --mute: #9b8456; --grey: #5b492c; --fg: #23190d; --ink: #f3e8cc;
+      --bg: #f1eadc; --s1: #fdfaf2; --s2: #ebe2cf; --s3: #d6c8ad;
+      --mute: #b09f80; --grey: #6b5d47; --fg: #1f1914; --ink: #fdfaf2;
     }
     body[data-accent="onstage-blue"]      { --accent: #1a8cff; --accent-ink: #ffffff; --hero-a: #2452cc; --hero-b: #1b3d9e; }
     body[data-accent="fuego-altar"]       { --accent: #f59e0b; --accent-ink: #111111; --hero-a: #b45309; --hero-b: #78350f; }
@@ -91,8 +91,8 @@
     body.glass-mode.light-mode .sheet,
     body.glass-mode.light-mode .kcell,
     body.glass-mode.light-mode .kcell-menu {
-      background: rgba(240, 227, 196, 0.92) !important;
-      border-color: rgba(195, 172, 124, 0.86) !important;
+      background: rgba(253, 250, 242, 0.92) !important;
+      border-color: rgba(214, 200, 173, 0.82) !important;
       box-shadow: 0 8px 24px rgba(58, 42, 20, 0.08), inset 0 1px 0 rgba(255, 255, 255, 0.94);
     }
     .scene-mode-bar {
@@ -1363,19 +1363,19 @@
       filter: brightness(1.1) contrast(0.94) drop-shadow(0 0 8px color-mix(in srgb, var(--mc) 75%, transparent)) drop-shadow(0 0 3px var(--mc)) drop-shadow(0 6px 10px rgba(58, 42, 20, 0.3)) !important;
     }
     body.light-mode .mblock-fam {
-      background: rgba(244, 233, 204, 0.94);
-      color: #23190d;
-      border-color: color-mix(in srgb, var(--mc) 32%, #c3ac7c);
+      background: rgba(255, 253, 248, 0.92);
+      color: #2b2118;
+      border-color: color-mix(in srgb, var(--mc) 32%, #d6c8ad);
     }
     body.light-mode .mblock-name {
-      background: rgba(244, 233, 204, 0.94);
-      color: #23190d;
-      border-color: color-mix(in srgb, var(--mc) 40%, #c3ac7c);
-      box-shadow: 0 2px 6px rgba(58, 42, 20, 0.11);
+      background: rgba(255, 253, 248, 0.94);
+      color: #1f1914;
+      border-color: color-mix(in srgb, var(--mc) 40%, #d6c8ad);
+      box-shadow: 0 2px 6px rgba(58, 42, 20, 0.1);
     }
     body.light-mode .mblock.selected .mblock-name {
-      background: #f8eed4 !important;
-      color: #23190d !important;
+      background: #ffffff !important;
+      color: #1f1914 !important;
       border-color: color-mix(in srgb, var(--mc) 72%, var(--accent)) !important;
       box-shadow: 0 3px 10px color-mix(in srgb, var(--mc) 26%, rgba(58, 42, 20, 0.14)) !important;
     }
@@ -1592,23 +1592,23 @@
     .mdc-fx-pin.send { background: linear-gradient(180deg, #3b82f6, #1d4ed8); }
     .mdc-fx-pin.ret { background: linear-gradient(180deg, #a855f7, #7e22ce); }
     body.light-mode .mdc-lane {
-      background: rgba(240, 227, 196, 0.85);
-      border-color: #c3ac7c;
+      background: rgba(253, 250, 242, 0.86);
+      border-color: #d6c8ad;
     }
     body.light-mode .mdc-lane.lane-a {
-      background: linear-gradient(180deg, rgba(214, 234, 240, 0.65), rgba(240, 227, 196, 0.92));
-      border-color: rgba(2, 132, 199, 0.4);
+      background: linear-gradient(180deg, rgba(224, 242, 254, 0.65), rgba(253, 250, 242, 0.9));
+      border-color: rgba(2, 132, 199, 0.36);
     }
     body.light-mode .mdc-lane.lane-b {
-      background: linear-gradient(180deg, rgba(248, 220, 214, 0.65), rgba(240, 227, 196, 0.92));
-      border-color: rgba(225, 29, 72, 0.4);
+      background: linear-gradient(180deg, rgba(255, 228, 230, 0.65), rgba(253, 250, 242, 0.9));
+      border-color: rgba(225, 29, 72, 0.36);
     }
-    body.light-mode .mdc-lane.lane-a .mdc-pan-chip { color: #0369a1; background: #f6edd4; border-color: rgba(2, 132, 199, 0.35); }
-    body.light-mode .mdc-lane.lane-b .mdc-pan-chip { color: #be123c; background: #f6edd4; border-color: rgba(225, 29, 72, 0.35); }
+    body.light-mode .mdc-lane.lane-a .mdc-pan-chip { color: #0369a1; background: #fffdf8; border-color: rgba(2, 132, 199, 0.34); }
+    body.light-mode .mdc-lane.lane-b .mdc-pan-chip { color: #be123c; background: #fffdf8; border-color: rgba(225, 29, 72, 0.34); }
     body.light-mode .mdc-pill.phase { color: #b45309; background: rgba(217, 119, 6, 0.14); border-color: rgba(217, 119, 6, 0.42); }
     body.light-mode .mdc-pill.fx { color: #6d28d9; background: rgba(124, 58, 237, 0.13); border-color: rgba(124, 58, 237, 0.36); }
     body.light-mode .mdc-split-wrap::before,
-    body.light-mode .mdc-split-wrap::after { border-color: #b59d6d; }
+    body.light-mode .mdc-split-wrap::after { border-color: #c5b496; }
   </style>
 </head>
 <body data-theme="glyph-dark">
